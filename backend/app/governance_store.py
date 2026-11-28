@@ -1,32 +1,34 @@
 """관리자가 화면에서 바꾸는 거버넌스 설정: 도구 사용 권한, 토큰 한도."""
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from .config import DAILY_TOKEN_LIMIT
-from .db import AuditLog, Setting, ToolPolicy, User, UserToolOverride
+from .db import AuditLog, OAuthGrant, Setting, ToolPolicy, User, UserToolOverride, WebSession
 from .policy import ToolPolicyView
 from .tools import REGISTRY
 
 # ---------- 도구 권한 ----------
 
 
-def _default_policy(name: str) -> ToolPolicyView:
-    t = REGISTRY[name]
-    return ToolPolicyView(name=name, risk=t.risk, enabled=True,
+def _default_policy(t) -> ToolPolicyView:
+    return ToolPolicyView(name=t.name, risk=t.risk, enabled=True,
                           allowed_roles=list(t.roles) if t.roles else None,
-                          allowed_departments=list(t.departments) if t.departments else None)
+                          allowed_departments=list(t.departments) if t.departments else None,
+                          requires_approval=t.writes)
 
 
 def load_tool_policies(session: Session) -> dict[str, ToolPolicyView]:
-    policies = {name: _default_policy(name) for name in REGISTRY}
+    policies = {name: _default_policy(t) for name, t in list(REGISTRY.items())}
     for row in session.scalars(select(ToolPolicy)):
         if row.tool_name in policies:
             p = policies[row.tool_name]
             p.allowed_roles = row.allowed_roles or None
             p.allowed_departments = row.allowed_departments or None
             p.enabled = row.enabled
+            if row.requires_approval is not None:
+                p.requires_approval = row.requires_approval
     for o in session.scalars(select(UserToolOverride)):
         if o.tool_name in policies:
             (policies[o.tool_name].user_allow if o.effect == "allow" else policies[o.tool_name].user_deny).add(o.user_id)
@@ -56,9 +58,9 @@ def set_user_override(session: Session, user_id: int, tool_name: str, effect: st
 def ensure_tool_policies(session: Session) -> None:
     """등록된 도구마다 정책 행이 없으면 코드 기본값으로 만든다 (관리자가 바꾼 값은 건드리지 않음)."""
     existing = set(session.scalars(select(ToolPolicy.tool_name)))
-    for name in REGISTRY:
+    for name, t in list(REGISTRY.items()):
         if name not in existing:
-            d = _default_policy(name)
+            d = _default_policy(t)
             session.add(ToolPolicy(tool_name=name, allowed_roles=d.allowed_roles,
                                    allowed_departments=d.allowed_departments, enabled=True, updated_by="system"))
 
@@ -71,8 +73,19 @@ def save_tool_policy(session: Session, name: str, changes: dict, actor: User) ->
             setattr(row, key, changes[key] or None)  # 빈 목록 = 제한 없음
     if "enabled" in changes:
         row.enabled = changes["enabled"]
+    if "requires_approval" in changes:
+        row.requires_approval = changes["requires_approval"]
     row.updated_by = actor.username
     return row
+
+
+# ---------- MCP 커넥터(OAuth) 토큰 ----------
+
+
+def revoke_user_grants(session: Session, user_id: int) -> int:
+    """사용자의 MCP OAuth 토큰·코드와 웹 화면 로그인 세션을 모두 지운다 (비활성화·삭제·API 키 재발급 때). commit 은 호출한 쪽이."""
+    session.execute(delete(WebSession).where(WebSession.user_id == user_id))
+    return session.execute(delete(OAuthGrant).where(OAuthGrant.user_id == user_id)).rowcount
 
 
 # ---------- 설정 · 토큰 한도 ----------
@@ -107,13 +120,18 @@ def today_start_utc() -> datetime:
     return datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
 
 
-# 토큰을 쓰는 감사 로그 동작 (채팅 실행, 자동 라우팅 판단)
-TOKEN_ACTIONS = ("chat", "route")
+# 토큰을 쓰는 감사 로그 동작 (에이전트 실행, 자동 라우팅 판단, 멀티 에이전트 오케스트레이터 판단)
+TOKEN_ACTIONS = ("chat", "route", "orchestrate")
 
 
 def tokens_used_today(session: Session, user: User) -> int:
+    # SQLite 는 삭제된 사용자의 id 를 새 사용자에게 다시 줄 수 있다 → 계정 생성 이전 기록은 세지 않는다
+    since = today_start_utc()
+    if user.created_at:
+        created = user.created_at if user.created_at.tzinfo else user.created_at.replace(tzinfo=timezone.utc)
+        since = max(since, created)
     return session.scalar(
         select(func.coalesce(func.sum(AuditLog.tokens), 0)).where(
-            AuditLog.user_id == user.id, AuditLog.action.in_(TOKEN_ACTIONS), AuditLog.created_at >= today_start_utc()
+            AuditLog.user_id == user.id, AuditLog.action.in_(TOKEN_ACTIONS), AuditLog.created_at >= since
         )
     )

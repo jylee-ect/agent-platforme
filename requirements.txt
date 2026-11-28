@@ -1,8 +1,20 @@
-fastapi>=0.115
+# 0.143.2 이상: 포털 빌드를 /app 에서 내주는 app.frontend() 와 그 수정들이 들어간 버전 (0.162.0 에서 확인)
+fastapi>=0.143.2
 uvicorn[standard]>=0.30
 sqlalchemy>=2.0
+# PostgreSQL 드라이버 (DATABASE_URL=postgresql+psycopg://...). 없으면 SQLite 사용
+psycopg[binary]>=3.2
 pydantic>=2.7
 openai>=1.50
 httpx>=0.27
 streamlit>=1.40
 requests>=2.32
+mcp>=2.3
+# MOCK 데이터 플랫폼 (문서 포털 업로드, PDF·Word 본문 추출)
+python-multipart>=0.0.9
+pypdf>=5
+python-docx>=1.1
+# 답변으로 Word·Excel 파일 만들기 (backend/app/files.py, python-docx 는 위와 공용)
+openpyxl>=3.1
+# 포털 화면 테스트 (tests/web_e2e.py). 브라우저는 PC 에 설치된 Edge 를 쓴다
+playwright>=1.60

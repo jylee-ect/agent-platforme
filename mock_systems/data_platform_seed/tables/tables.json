@@ -1,0 +1,167 @@
+[
+  {
+    "name": "voc_tickets",
+    "file": "voc_tickets.csv",
+    "label": "VOC 접수 내역",
+    "description": "고객 VOC(불만·문의·요청) 접수 내역. 자기 부서가 담당한 건만 보이고 고객 이름·연락처는 마스킹된다.",
+    "column_descriptions": {
+      "ticket_id": "접수 번호",
+      "received_date": "접수일 (YYYY-MM-DD)",
+      "department": "담당 부서",
+      "owner": "담당자 아이디",
+      "customer_name": "고객 이름 (개인정보)",
+      "customer_phone": "고객 연락처 (개인정보)",
+      "category": "유형: 출동, 요금, 앱, 출입, 장비, 해지",
+      "content": "접수 내용",
+      "status": "접수, 처리중, 처리완료",
+      "satisfaction": "처리 후 만족도 1~5 (처리 전이면 빈 값)"
+    },
+    "policy": {
+      "access": "all",
+      "row_filter": {"mode": "department", "column": "department"},
+      "columns": {"customer_name": "mask", "customer_phone": "mask"}
+    }
+  },
+  {
+    "name": "site_equipment",
+    "file": "site_equipment.csv",
+    "label": "사이트 장비 현황",
+    "description": "사이트별 설치 장비와 상태. 등록된 사용자는 누구나 전체를 볼 수 있다.",
+    "column_descriptions": {
+      "status": "정상, 점검필요, 고장",
+      "last_check": "마지막 점검일",
+      "monthly_alerts": "최근 한 달 경보 건수"
+    },
+    "policy": {"access": "all"}
+  },
+  {
+    "name": "contracts",
+    "file": "contracts.csv",
+    "label": "계약 현황",
+    "description": "부서A 고객 계약. 부서A 만 조회할 수 있고 본인 담당 계약만 보인다. 마진율은 숨김. 영업 관리자는 전부 본다.",
+    "column_descriptions": {
+      "owner": "담당자 아이디",
+      "monthly_fee": "월 요금 (원)",
+      "margin_rate": "마진율 (0~1, 민감)",
+      "status": "유지, 해지예정"
+    },
+    "policy": {
+      "access": "restricted",
+      "allow": {"departments": ["부서A"]},
+      "row_filter": {"mode": "owner", "column": "owner"},
+      "columns": {"margin_rate": "hide"},
+      "full_access": {"roles": ["sales_manager"]}
+    }
+  },
+  {
+    "name": "인사_부서",
+    "file": "hr_departments.csv",
+    "label": "인사 · 부서",
+    "description": "부서 목록: 소속 본부, 주요 업무, 팀장, 정원. 등록된 사용자는 누구나 전체를 볼 수 있다.",
+    "column_descriptions": {
+      "부서": "부서 이름 (다른 인사 테이블의 '부서'와 같은 값)",
+      "주요업무": "그 부서가 하는 일",
+      "팀장사번": "팀장의 사번 (인사_직원.사번)",
+      "정원": "배정된 정원(명). 현재 인원은 인사_직원에서 재직상태 = '재직' 인 사람 수"
+    },
+    "policy": {"access": "all"}
+  },
+  {
+    "name": "인사_직원",
+    "file": "hr_employees.csv",
+    "label": "인사 · 직원 명부",
+    "description": "직원 명부 (재직자와 퇴직자 모두). 한 사람이 한 행. 누구나 볼 수 있지만 연락처는 마스킹, 출생연도·퇴사사유는 숨김. 인사 담당은 전부 본다.",
+    "column_descriptions": {
+      "사번": "직원 번호 (다른 인사 테이블과 이 값으로 연결)",
+      "직급": "사원 < 대리 < 과장 < 차장 < 부장",
+      "직책": "팀장 또는 팀원",
+      "입사일": "YYYY-MM-DD",
+      "고용형태": "정규직, 계약직",
+      "근무지": "서울, 부산, 대전",
+      "성별": "남, 여",
+      "출생연도": "태어난 해 (개인정보)",
+      "연락처": "휴대전화 (개인정보)",
+      "재직상태": "재직, 퇴직",
+      "퇴사일": "퇴직자만 YYYY-MM-DD, 재직자는 빈 값",
+      "퇴사사유": "퇴직자만: 이직, 학업, 건강 (민감)"
+    },
+    "policy": {
+      "access": "all",
+      "columns": {"연락처": "mask", "출생연도": "hide", "퇴사사유": "hide"},
+      "full_access": {"roles": ["hr_officer"]}
+    }
+  },
+  {
+    "name": "인사_근태",
+    "file": "hr_attendance.csv",
+    "label": "인사 · 월별 근태",
+    "description": "직원별 월별 근태 (2026-05 ~ 2026-10). 한 사람의 한 달이 한 행. 자기 부서 직원의 행만 보인다. 인사 담당은 전부 본다.",
+    "column_descriptions": {
+      "기준월": "YYYY-MM",
+      "사번": "인사_직원.사번",
+      "근무일수": "그 달에 출근한 날 수",
+      "초과근무시간": "그 달의 초과근무 합계(시간). 월 52시간을 넘으면 과로 주의",
+      "지각횟수": "그 달의 지각 횟수",
+      "재택근무일수": "그 달에 재택근무한 날 수"
+    },
+    "policy": {
+      "access": "all",
+      "row_filter": {"mode": "department", "column": "부서"},
+      "full_access": {"roles": ["hr_officer"]}
+    }
+  },
+  {
+    "name": "인사_휴가",
+    "file": "hr_leave.csv",
+    "label": "인사 · 연차 사용",
+    "description": "2026년 연차 현황 (10월 말 기준, 재직자). 한 사람이 한 행. 자기 부서 직원의 행만 보인다. 인사 담당은 전부 본다.",
+    "column_descriptions": {
+      "사번": "인사_직원.사번",
+      "부여일수": "올해 받은 연차(일)",
+      "사용일수": "10월 말까지 쓴 연차(일). 사용률 = 사용일수 / 부여일수",
+      "잔여일수": "남은 연차(일)",
+      "병가일수": "올해 쓴 병가(일), 연차와 별개"
+    },
+    "policy": {
+      "access": "all",
+      "row_filter": {"mode": "department", "column": "부서"},
+      "full_access": {"roles": ["hr_officer"]}
+    }
+  },
+  {
+    "name": "인사_급여",
+    "file": "hr_salary.csv",
+    "label": "인사 · 연봉",
+    "description": "직원별 연도별 연봉 (2025, 2026). 한 사람의 한 해가 한 행. 본인 행만 보인다. 인사 담당은 전부 본다.",
+    "column_descriptions": {
+      "연도": "2025 또는 2026",
+      "사번": "인사_직원.사번",
+      "직급": "그 해의 직급",
+      "기본연봉": "기본 연봉 (원)",
+      "성과급": "그 해 성과급 (원). 평가 전에 퇴사했으면 빈 값"
+    },
+    "policy": {
+      "access": "all",
+      "row_filter": {"mode": "owner", "column": "사번"},
+      "full_access": {"roles": ["hr_officer"]}
+    }
+  },
+  {
+    "name": "인사_평가",
+    "file": "hr_reviews.csv",
+    "label": "인사 · 인사평가",
+    "description": "반기별 인사평가 결과 (2025 하반기, 2026 상반기). 한 사람의 한 반기가 한 행. 본인 행만 보인다. 인사 담당은 전부 본다.",
+    "column_descriptions": {
+      "평가기간": "'2025 하반기' 또는 '2026 상반기'",
+      "사번": "평가받은 사람 (인사_직원.사번)",
+      "등급": "S > A > B > C",
+      "점수": "100점 만점",
+      "평가자": "평가한 팀장의 사번. 팀장 본인의 평가는 '임원'"
+    },
+    "policy": {
+      "access": "all",
+      "row_filter": {"mode": "owner", "column": "사번"},
+      "full_access": {"roles": ["hr_officer"]}
+    }
+  }
+]

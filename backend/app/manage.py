@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from . import audit
 from .db import SessionLocal, User, init_db
+from .governance_store import revoke_user_grants
 from .security import generate_api_key, hash_api_key
 
 
@@ -50,6 +51,7 @@ def main() -> None:
             key = generate_api_key()
             user.api_key_hash = hash_api_key(key)
             user.is_active = True
+            revoke_user_grants(session, user.id)  # 옛 키로 받은 MCP 커넥터 토큰도 끊는다
             audit.record(session, None, "user.rotate_key", target_type="user", target_id=user.id,
                          detail={"via": "cli"})
         print(f"{user.username} 의 API 키 (다시 표시되지 않습니다):\n{key}")

@@ -3,7 +3,7 @@ import pandas as pd
 import streamlit as st
 
 import api
-from ui_common import CLEARANCE_LABELS, ROLE_LABELS, VISIBILITY_LABELS, scope_label, show_error
+from ui_common import ROLE_LABELS, VISIBILITY_LABELS, scope_label, show_error
 
 OVERRIDE_LABELS = {None: "기본 (규칙 따름)", "allow": "✅ 허용", "deny": "🚫 차단"}
 OVERRIDE_VALUES = {v: k for k, v in OVERRIDE_LABELS.items()}
@@ -24,11 +24,11 @@ def admin_permissions():
     except api.ApiError as e:
         return show_error(e)
     u = p["user"]
-    c = st.columns(4)
+    c = st.columns(3)
     c[0].metric("역할", ROLE_LABELS[u["role"]])
     c[1].metric("부서", u["department"] or "-")
-    c[2].metric("열람 등급", CLEARANCE_LABELS[u["clearance"]])
-    c[3].metric("상태", "활성" if u["is_active"] else "비활성")
+    c[2].metric("상태", "활성" if u["is_active"] else "비활성")
+    st.caption("데이터·문서 열람 권한은 이 화면이 아니라 데이터 플랫폼에서 관리합니다. 여기서는 기능(도구) 사용 권한과 토큰 한도만 다룹니다.")
 
     st.subheader("도구 권한")
     rows = [{"도구": t["name"],

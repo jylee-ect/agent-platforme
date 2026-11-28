@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from . import audit
 from .config import SCHEDULER_POLL_SECONDS
 from .db import Schedule, ScheduleRun, SessionLocal, utcnow
-from .orchestrator import route_and_run
+from .multi_agent import execute
 
 log = logging.getLogger("agent_platform.scheduler")
 
@@ -61,19 +61,13 @@ def run_schedule(session: Session, schedule: Schedule, trigger: str) -> Schedule
         if not owner.is_active:
             run.status, run.error = "skipped", "소유자 계정이 비활성화되어 실행하지 않았습니다"
         else:
-            result = route_and_run(session, owner, schedule.prompt, agent_id=schedule.agent_id,
-                                   source="schedule", title=f"[스케줄] {schedule.name}")
-            run.route_reason, run.confidence = result["reason"], result["confidence"]
-            if result["agent"] is None:
-                run.status = "no_agent"
-                run.tokens = result["route_tokens"]
-            else:
-                chat = result["chat"]
-                run.status = "success"
-                run.agent_id, run.agent_name = result["agent"].id, result["agent"].name
-                run.conversation_id = result["conversation_id"]
-                run.reply_preview = chat["reply"][:500]
-                run.tokens = result["route_tokens"] + chat["usage"]["prompt_tokens"] + chat["usage"]["completion_tokens"]
+            # 에이전트를 지정하지 않았으면 멀티 에이전트가 알맞은 에이전트들을 골라 처리한다
+            r = execute(session, owner, schedule.prompt, agent_id=schedule.agent_id, source="schedule",
+                        title=f"[스케줄] {schedule.name}")
+            run.status, run.tokens = r["status"], r["tokens"]
+            run.agent_id, run.agent_name = r["agent_id"], ", ".join(r["agents"])[:100] or None
+            run.conversation_id, run.orchestration_id = r["conversation_id"], r["orchestration_id"]
+            run.reply_preview = r["answer"][:500]
     except HTTPException as e:
         run.status = "skipped" if e.status_code == 429 else "failed"
         run.error = str(e.detail)
@@ -84,7 +78,8 @@ def run_schedule(session: Session, schedule: Schedule, trigger: str) -> Schedule
     schedule.last_run_at, schedule.last_status = run.finished_at, run.status
     audit.record(session, owner, "schedule.run", target_type="schedule", target_id=schedule.id,
                  outcome="error" if run.status == "failed" else "success",
-                 detail={"trigger": trigger, "status": run.status, "agent_id": run.agent_id, "run_id": run.id},
+                 detail={"trigger": trigger, "status": run.status, "agent_id": run.agent_id, "run_id": run.id,
+                         "orchestration_id": run.orchestration_id},
                  commit=False)
     session.commit()
     return run

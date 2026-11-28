@@ -1,4 +1,4 @@
-"""스케줄 화면: 정해진 시각에 요청을 실행 (에이전트 지정 또는 자동 라우팅)."""
+"""스케줄 화면: 정해진 시각에 요청을 실행 (에이전트 지정 또는 멀티 에이전트)."""
 from datetime import datetime, time, timedelta
 
 import streamlit as st
@@ -7,7 +7,7 @@ import api
 from ui_common import show_error
 
 KIND_LABELS = {"daily": "매일", "interval": "주기", "once": "한 번"}
-STATUS_LABELS = {"success": "✅ 성공", "no_agent": "⚠️ 알맞은 에이전트 없음", "failed": "❌ 실패",
+STATUS_LABELS = {"success": "✅ 성공", "no_agent": "⚠️ 에이전트를 쓰지 못함", "failed": "❌ 실패",
                  "skipped": "⏭ 건너뜀", "running": "⏳ 실행 중", None: "—"}
 
 
@@ -15,7 +15,7 @@ def schedule_form(agents: dict) -> dict | None:
     with st.form("create_schedule", clear_on_submit=True):
         name = st.text_input("이름", placeholder="예) 아침 관제 요약")
         prompt = st.text_area("요청 내용", placeholder="예) 오늘 관제 알람 현황을 요약하고, 침입·화재 알람이 있으면 강조해줘")
-        agent_id = st.selectbox("에이전트", [None, *agents], format_func=lambda i: "🧭 자동 선택 (실행할 때마다 라우팅)"
+        agent_id = st.selectbox("에이전트", [None, *agents], format_func=lambda i: "🤝 멀티 에이전트 (실행할 때마다 알맞은 에이전트들을 조합)"
                                 if i is None else agents[i]["name"])
         kind = st.radio("실행 주기", list(KIND_LABELS), format_func=KIND_LABELS.get, horizontal=True)
         c1, c2 = st.columns(2)
@@ -42,7 +42,7 @@ def schedule_form(agents: dict) -> dict | None:
 
 def page_schedules(me: dict):
     st.header("⏰ 스케줄")
-    st.caption("정해진 시각에 요청을 자동으로 실행합니다. 에이전트를 **자동 선택**으로 두면 실행할 때마다 알맞은 에이전트를 고릅니다. "
+    st.caption("정해진 시각에 요청을 자동으로 실행합니다. 에이전트를 **멀티 에이전트**로 두면 실행할 때마다 알맞은 에이전트 여러 개를 조합해 처리합니다. "
                "실행은 **내 권한과 토큰 한도**로 하고, 결과는 실행 이력과 채팅 대화 목록에 남습니다.")
     try:
         agents = {a["id"]: a for a in api.list_agents()}
@@ -68,7 +68,7 @@ def page_schedules(me: dict):
         return
 
     st.dataframe(
-        [{"ID": s["id"], "이름": s["name"], "소유자": s["owner"], "에이전트": s["agent_name"] or "🧭 자동 선택",
+        [{"ID": s["id"], "이름": s["name"], "소유자": s["owner"], "에이전트": s["agent_name"] or "🤝 멀티 에이전트",
           "주기": s["rule"], "다음 실행": s["next_run_local"] or "—", "마지막 실행": s["last_run_local"] or "—",
           "마지막 결과": STATUS_LABELS.get(s["last_status"], s["last_status"]), "상태": "사용" if s["enabled"] else "⏸ 중지"}
          for s in schedules],
@@ -114,8 +114,7 @@ def page_schedules(me: dict):
         return
     st.dataframe(
         [{"시각": r["started_local"], "트리거": "자동" if r["trigger"] == "scheduler" else "수동",
-          "결과": STATUS_LABELS.get(r["status"], r["status"]), "에이전트": r["agent_name"] or "—",
-          "확신도": f"{r['confidence']:.0%}" if r["confidence"] is not None else "—", "토큰": r["tokens"],
+          "결과": STATUS_LABELS.get(r["status"], r["status"]), "에이전트": r["agent_name"] or "—", "토큰": r["tokens"],
           "오류": r["error"] or ""} for r in runs],
         hide_index=True, width="stretch",
     )
@@ -126,4 +125,6 @@ def page_schedules(me: dict):
                 st.caption(f"🧭 선택 이유: {latest['route_reason']}")
             if latest["reply_preview"]:
                 st.markdown(latest["reply_preview"])
-                st.caption("전체 대화는 '채팅' 메뉴의 해당 에이전트 대화 목록에 '[스케줄] 이름'으로 남아 있습니다.")
+                st.caption(f"협업 과정은 '멀티 에이전트' 메뉴의 작업 #{latest['orchestration_id']} 에서 볼 수 있습니다."
+                           if latest["orchestration_id"] else
+                           "전체 대화는 '에이전트 채팅' 메뉴의 해당 에이전트 대화 목록에 '[스케줄] 이름'으로 남아 있습니다.")

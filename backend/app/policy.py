@@ -1,4 +1,6 @@
 """권한 정책. 접근 판단은 모두 이 모듈의 함수로만 한다."""
+import hashlib
+import json
 from dataclasses import dataclass, field
 
 from .db import Agent, Conversation, User
@@ -7,9 +9,7 @@ ROLES = ("admin", "builder", "user")
 ROLE_LABELS = {"admin": "관리자", "builder": "제작자", "user": "사용자"}
 VISIBILITIES = ("private", "department", "public")
 
-# 문서·데이터 열람 등급. 사용자 clearance 이하 등급만 열람 가능
-CLEARANCE_LEVELS = {"public": 0, "internal": 1, "confidential": 2}
-CLEARANCE_LABELS = {"public": "공개", "internal": "사내", "confidential": "대외비"}
+# 데이터·문서 열람 권한은 이 플랫폼이 판단하지 않는다 (데이터 플랫폼이 서명 신원으로 판단)
 
 
 @dataclass
@@ -21,6 +21,7 @@ class ToolPolicyView:
     allowed_roles: list[str] | None  # None = 모든 역할
     allowed_departments: list[str] | None  # None = 모든 부서
     enabled: bool
+    requires_approval: bool = False  # 실행 전 사람 승인 (채팅: 승인 대기, 사람이 없는 실행: 제외)
     user_allow: set[int] = field(default_factory=set)  # 개인별 허용 (역할·부서 규칙 무시)
     user_deny: set[int] = field(default_factory=set)  # 개인별 차단
 
@@ -77,10 +78,34 @@ def can_attach_tool(user: User, policy: ToolPolicyView) -> bool:
     return is_admin(user) or (can_create_agent(user) and can_use_tool(user, policy))
 
 
-def can_read_classification(user: User, classification: str) -> bool:
-    # 등급을 알 수 없으면 가장 높은 등급으로 취급한다 (fail-closed)
-    required = CLEARANCE_LEVELS.get(classification, CLEARANCE_LEVELS["confidential"])
-    return CLEARANCE_LEVELS.get(user.clearance, 0) >= required
+# ---------- MCP (에이전트를 외부 AI 클라이언트에 제공) ----------
+
+MCP_STATUSES = ("none", "pending", "approved", "rejected")
+
+
+def can_use_mcp(user: User) -> bool:
+    """MCP 로 에이전트를 쓸 수 있는 사람인가 (관리자가 사람별로 켠다. 기본은 꺼짐)."""
+    return bool(user.mcp_allowed)
+
+
+def mcp_fingerprint(agent: Agent) -> str:
+    """승인 대상 구성(붙은 도구·문서 범위)의 지문. 승인 뒤 이 값이 달라지면 재승인이 필요하다."""
+    data = {"tools": sorted(agent.tools or []), "doc_collections": sorted(agent.doc_collections or [])}
+    return hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+
+def mcp_published(agent: Agent) -> bool:
+    return agent.mcp_status == "approved" and agent.mcp_approved_hash == mcp_fingerprint(agent)
+
+
+def can_use_agent_via_mcp(user: User, agent: Agent, preview: bool = False) -> bool:
+    """MCP 로 이 에이전트를 쓸 수 있는가: 볼 수 있고 + MCP 공개가 승인된 에이전트.
+
+    preview(포털 플레이그라운드): 승인 전이라도 만든 사람과 관리자는 시험할 수 있다 (포털 안에서만 도는 호출).
+    """
+    if not can_view_agent(user, agent):
+        return False
+    return mcp_published(agent) or (preview and can_edit_agent(user, agent))
 
 
 def can_access_conversation(user: User, conversation: Conversation) -> bool:

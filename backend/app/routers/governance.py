@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import audit
-from ..db import Agent, AuditLog, Schedule, ScheduleRun, User, get_session
+from ..db import Agent, AuditLog, RunTrace, Schedule, ScheduleRun, ToolApproval, User, get_session
 from ..governance_store import (
     TOKEN_ACTIONS,
     default_token_limit,
@@ -46,7 +46,7 @@ admin_only = require_roles("admin")
 @router.get("/audit-logs", response_model=list[AuditLogOut], summary="감사 로그 조회 (최신순)")
 def list_audit_logs(
     user_id: int | None = None,
-    action: str | None = Query(None, description="예: chat, agent.create, knowledge.read, tool.blocked"),
+    action: str | None = Query(None, description="예: chat, orchestrate, connector.call, tool.blocked"),
     outcome: str | None = Query(None, description="success | denied | error"),
     limit: int = Query(100, ge=1, le=1000),
     _: User = Depends(admin_only),
@@ -88,8 +88,10 @@ def usage(days: int = Query(1, ge=1, le=90, description="최근 N일 (1 = 오늘
 # ---------- 도구 권한 ----------
 
 def _policy_out(p) -> ToolPolicyOut:
-    return ToolPolicyOut(name=p.name, description=REGISTRY[p.name].description, risk=p.risk,
-                         allowed_roles=p.allowed_roles, allowed_departments=p.allowed_departments, enabled=p.enabled)
+    t = REGISTRY.get(p.name)
+    return ToolPolicyOut(name=p.name, description=t.description if t else "", source=t.source if t else "builtin", risk=p.risk,
+                         allowed_roles=p.allowed_roles, allowed_departments=p.allowed_departments, enabled=p.enabled,
+                         requires_approval=p.requires_approval)
 
 
 @router.get("/tool-policies", response_model=list[ToolPolicyOut], summary="도구별 사용 권한")
@@ -153,7 +155,7 @@ def user_permissions(user_id: int, _: User = Depends(admin_only), session: Sessi
     for name, p in policies.items():
         reason = tool_denial_reason(target, p)
         tools.append(UserToolPermission(
-            name=name, description=REGISTRY[name].description, override=overrides.get(name),
+            name=name, description=REGISTRY[name].description if name in REGISTRY else "", override=overrides.get(name),
             policy_scope={"allowed_roles": p.allowed_roles, "allowed_departments": p.allowed_departments,
                           "enabled": p.enabled},
             can_use=reason is None, denial_reason=reason))
@@ -229,6 +231,11 @@ def dashboard(days: int = Query(14, ge=1, le=90), _: User = Depends(admin_only),
         if action == "route":
             bucket["routes"] += 1
             routing[detail.get("chosen_agent") or "(적합한 에이전트 없음)"] += 1
+        if action == "orchestrate" and outcome == "success":
+            # 멀티 에이전트: 요청 1건에 참여한 에이전트마다 1회
+            bucket["routes"] += 1
+            for name in detail.get("agents") or ["(에이전트 없이 답변)"]:
+                routing[name] += 1
         if outcome == "denied":
             bucket["denied"] += 1
             denied[action] += 1
@@ -249,6 +256,14 @@ def dashboard(days: int = Query(14, ge=1, le=90), _: User = Depends(admin_only),
         if limit and used >= limit * 0.8:
             near_limit.append({"username": u.username, "department": u.department, "tokens_today": used, "limit": limit})
 
+    # 답변 피드백 (기간 내): 에이전트별 👍/👎. 멀티 에이전트 답변은 '멀티 에이전트'로 묶는다
+    feedback: dict[str, dict] = defaultdict(lambda: {"up": 0, "down": 0})
+    for kind, aid, name, rating in session.execute(
+            select(RunTrace.kind, RunTrace.agent_id, RunTrace.agent_name, RunTrace.rating)
+            .where(RunTrace.rating.is_not(None), RunTrace.feedback_at >= start)):
+        key = "멀티 에이전트" if kind == "orchestrate" else (agents[aid].name if aid in agents else name or "(삭제된 에이전트)")
+        feedback[key]["up" if rating > 0 else "down"] += 1
+
     return {
         "days": days,
         "kpis": {
@@ -257,15 +272,21 @@ def dashboard(days: int = Query(14, ge=1, le=90), _: User = Depends(admin_only),
             "agents": len(agents),
             "public_agents": sum((a.visibility or "private") == "public" for a in agents.values()),
             "chats_today": t["chats"], "tokens_today": t["tokens"], "routes_today": t["routes"],
-            "routes_no_agent_today": sum(1 for c, uid, un, a, o, tk, dt in logs
-                                         if a == "route" and _local_date(c) == dates[-1] and not (dt or {}).get("chosen_agent_id")),
+            "routes_no_agent_today": sum(1 for c, uid, un, a, o, tk, dt in logs if _local_date(c) == dates[-1] and (
+                (a == "route" and not (dt or {}).get("chosen_agent_id"))
+                or (a == "orchestrate" and o == "success" and not (dt or {}).get("agents")))),
             "denied_today": t["denied"], "errors_today": t["errors"],
             "active_users_today": sum(1 for v in by_user.values() if v["tokens_today"]),
             "schedules_enabled": session.scalar(select(func.count()).select_from(Schedule).where(Schedule.enabled.is_(True))),
             "schedule_runs_today": sum(runs_today.values()),
             "schedule_failed_today": runs_today.get("failed", 0) + runs_today.get("skipped", 0),
             "users_near_limit": len(near_limit),
+            "feedback_up": sum(v["up"] for v in feedback.values()),
+            "feedback_down": sum(v["down"] for v in feedback.values()),
+            "approvals_pending": session.scalar(select(func.count()).select_from(ToolApproval)
+                                                .where(ToolApproval.status == "pending")),
         },
+        "feedback_by_agent": sorted(({"agent": k, **v} for k, v in feedback.items()), key=lambda r: -(r["up"] + r["down"])),
         "daily": list(daily.values()),
         "by_department": sorted(({"department": k, **v} for k, v in by_dept.items()), key=lambda r: -r["tokens"]),
         "top_agents": sorted(({"agent_id": k, "name": agents[k].name if k in agents else "(삭제된 에이전트)", **v}

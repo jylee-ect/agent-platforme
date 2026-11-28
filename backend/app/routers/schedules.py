@@ -123,5 +123,6 @@ def _run_out(r, mine: bool) -> ScheduleRunOut:
         id=r.id, trigger=r.trigger, started_local=_local(r.started_at), finished_local=_local(r.finished_at),
         status=r.status, agent_id=r.agent_id, agent_name=r.agent_name, confidence=r.confidence, tokens=r.tokens,
         error=r.error, conversation_id=r.conversation_id if mine else None,
+        orchestration_id=r.orchestration_id if mine else None,
         route_reason=r.route_reason if mine else None, reply_preview=r.reply_preview if mine else None,
     )

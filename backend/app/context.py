@@ -15,8 +15,10 @@ class ToolContext:
 
     user: User
     session: Session
-    agent_id: int
-    conversation_id: int
+    agent_id: int | None  # 오케스트레이터가 직접 쓰는 도구(파일 만들기)는 None
+    conversation_id: int | None
+    orchestration_id: int | None = None  # 멀티 에이전트 요청에서 실행 중이면 작업 번호·몇 번째 요청인지
+    turn: int | None = None
 
 
 tool_context: ContextVar[ToolContext | None] = ContextVar("tool_context", default=None)

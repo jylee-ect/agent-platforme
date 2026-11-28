@@ -51,10 +51,32 @@ class Client:
         return requests.delete(f"{B}{path}", headers=self.h, timeout=300, **kw)
 
 
+def register_connector(admin: Client, body: dict) -> dict:
+    """커넥터 등록 요청(admin) → 다른 관리자(admin2) 승인 (2인 통제). 승인된 커넥터 정보를 돌려준다."""
+    r = admin.post("/connectors", json=body)
+    if r.status_code != 201:
+        return r.json()
+    return Client("admin2").post(f"/connectors/{r.json()['id']}/approve", json={"note": "테스트"}).json()
+
+
+def publish_agent(owner: Client, agent_id: int) -> dict:
+    """에이전트 MCP 공개: 소유자가 요청 → 요청자가 아닌 관리자가 승인. 승인된 에이전트 정보를 돌려준다."""
+    owner.post(f"/agents/{agent_id}/mcp/request")
+    approver = Client("admin2" if owner.username == "admin" else "admin")
+    return approver.post(f"/agents/{agent_id}/mcp/approve", json={}).json()
+
+
 def cleanup(admin: Client):
+    r = admin.get("/connectors")
+    for c in r.json() if r.status_code == 200 else []:
+        if c["name"].startswith(PREFIX):
+            admin.delete(f"/connectors/{c['id']}")
     for s in admin.get("/schedules", params={"all": True}).json():
         if s["name"].startswith(PREFIX):
             admin.delete(f"/schedules/{s['id']}")
+    for h in admin.get("/webhooks", params={"all": True}).json():
+        if h["name"].startswith(PREFIX):
+            admin.delete(f"/webhooks/{h['id']}")
     for a in admin.get("/agents").json():
         if a["name"].startswith(PREFIX):
             admin.delete(f"/agents/{a['id']}")

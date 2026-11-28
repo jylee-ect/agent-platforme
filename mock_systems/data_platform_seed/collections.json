@@ -1,0 +1,10 @@
+[
+  {"id": "standards", "name": "회사 표준", "owner_department": null,
+   "description": "정보보안·개인정보·AI 사용·데이터 분류·개발·장애 대응·문서 작성 표준 (MOCK). 올리기: 문서 관리자만"},
+  {"id": "general", "name": "사내 공유 문서", "owner_department": null,
+   "description": "보도자료·복지·영업 전략·인사 기준·조직 개편·보안 보고서 (MOCK). 올리기: 문서 관리자만"},
+  {"id": "dept_a_manuals", "name": "부서A 업무 매뉴얼", "owner_department": "부서A",
+   "description": "부서A 장비 운영·장애 대응 매뉴얼. 올리기: 부서A 구성원"},
+  {"id": "dept_b_manuals", "name": "부서B 업무 매뉴얼", "owner_department": "부서B",
+   "description": "부서B 인사·행정 업무 매뉴얼. 올리기: 부서B 구성원"}
+]

@@ -3,3 +3,7 @@ __pycache__/
 *.db
 .env
 backend/initial_admin_key.txt
+mock_systems/data_platform_store/
+# 포털(React): 설치한 패키지와 빌드 결과
+web/node_modules/
+web/dist/

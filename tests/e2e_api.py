@@ -4,7 +4,6 @@ r"""백엔드 E2E 테스트 (거버넌스 포함). AUTH_MODE=mock 백엔드를 �
 
 페르소나: admin(관리자·플랫폼팀) / user_a(제작자·부서A) / user_a2(사용자·부서A) / user_b(사용자·부서B)
 """
-import json
 import time
 from datetime import datetime, timedelta
 
@@ -35,30 +34,30 @@ limited_info = r.json()
 limited = Client(PREFIX + "limited")
 
 orig_limit = admin.get("/settings").json()["daily_token_limit"]
+# 부서 단위 도구 권한 시험 대상. 플랫폼에는 업무 데이터 도구가 없으므로 시각 도구를 시험 동안만 부서A 전용으로 바꾼다 (finally 에서 원복)
+DEPT_TOOL = "get_current_time"
 try:
     # ---------- 도구 사용 권한 ----------
     can = lambda c: {t["name"] for t in c.get("/tools").json() if t["can_use"]}  # noqa: E731
-    check("get_security_alarm_summary" in can(user_a2) and "get_security_alarm_summary" not in can(user_b),
-          "부서A 도구: 같은 부서 O, 다른 부서 X")
-    check("get_sales_pipeline" in can(user_b) and "get_sales_pipeline" not in can(user_a), "부서B 도구: 부서B 만")
+    admin.patch(f"/tool-policies/{DEPT_TOOL}", json={"allowed_departments": ["부서A"]})
+    check(DEPT_TOOL in can(user_a2) and DEPT_TOOL not in can(user_b), "부서A 전용 도구: 같은 부서 O, 다른 부서 X")
     check("get_platform_status" in can(admin) and "get_platform_status" not in can(user_a), "관리자 전용 도구: 관리자만")
-    check("get_security_alarm_summary" not in can(admin), "관리자도 부서A 도구는 실행 불가 (부서 데이터 최소 권한)")
+    check(DEPT_TOOL not in can(admin), "관리자도 부서A 전용 도구는 실행 불가 (최소 권한)")
 
     check(user_a2.post("/agents", json={"name": PREFIX + "x"}).status_code == 403, "user 는 에이전트 생성 불가")
-    check(builder_b.post("/agents", json={"name": PREFIX + "x", "tools": ["get_security_alarm_summary"]}).status_code == 403,
-          "부서B 제작자는 부서A 도구 부착 불가")
+    check(builder_b.post("/agents", json={"name": PREFIX + "x", "tools": [DEPT_TOOL]}).status_code == 403,
+          "부서B 제작자는 부서A 전용 도구 부착 불가")
     check(user_a.post("/agents", json={"name": PREFIX + "x", "tools": ["fetch_url"]}).status_code == 403,
           "제작자는 관리자 전용 도구 부착 불가")
     check(user_a.post("/agents", json={"name": PREFIX + "x", "tools": ["nope"]}).status_code == 400, "미등록 도구 → 400")
 
     r = user_a.post("/agents", json={
         "name": PREFIX + "부서A 관제",
-        "system_prompt": "알람 현황은 get_security_alarm_summary 로, 규정은 표준 문서 도구로 확인한다. 계산은 calculator. "
+        "system_prompt": "현재 시각은 반드시 get_current_time 으로 확인한다. 계산은 calculator. "
                          "도구가 없거나 권한이 없으면 추측하지 말고 '권한이 없어 조회할 수 없다'고 답한다. 짧게 답한다.",
-        "tools": ["get_security_alarm_summary", "calculator", "list_company_standards",
-                  "search_company_standards", "read_company_standard"],
+        "tools": [DEPT_TOOL, "calculator"],
     })
-    check(r.status_code == 201, "부서A 제작자가 부서A 도구로 에이전트 생성")
+    check(r.status_code == 201, "부서A 제작자가 부서A 전용 도구로 에이전트 생성")
     agent = r.json()
     check(agent["visibility"] == "private" and agent["owner"] == "user_a", "기본 공개 범위 private, 소유자 기록")
 
@@ -72,7 +71,7 @@ try:
     check(agent["id"] in ids(user_b), "public: 다른 부서도 보임")
     check(agent["id"] in ids(user_a, q="관제") and agent["id"] not in ids(user_a, q="없는말"), "목록 검색(q)")
     check(agent["id"] in ids(user_a, mine=True) and agent["id"] not in ids(admin, mine=True), "목록 필터(mine)")
-    check(agent["id"] in ids(user_b, tool="get_security_alarm_summary"), "목록 필터(tool)")
+    check(agent["id"] in ids(user_b, tool=DEPT_TOOL), "목록 필터(tool)")
     check(user_a2.patch(f"/agents/{agent['id']}", json={"description": "x"}).status_code == 403, "소유자 아닌 사용자 수정 불가")
 
     # ---------- 같은 에이전트, 요청자별로 다른 도구 ----------
@@ -81,31 +80,30 @@ try:
         r = client.post(f"/conversations/{conv['id']}/chat", json={"message": message})
         return conv, r
 
-    conv_a2, r = chat(user_a2, "오늘 알람 현황 알려줘")
+    conv_a2, r = chat(user_a2, "지금 몇 시야?")
     body = r.json()
-    check(r.status_code == 200 and "get_security_alarm_summary" in [s["tool"] for s in body["steps"]]
-          and not body["blocked_tools"], "같은 부서 사용자: 부서A 도구 실행됨")
+    check(r.status_code == 200 and DEPT_TOOL in [s["tool"] for s in body["steps"]]
+          and not body["blocked_tools"], "같은 부서 사용자: 부서A 전용 도구 실행됨")
 
-    _, r = chat(user_b, "오늘 알람 현황 알려줘")
+    _, r = chat(user_b, "지금 몇 시야?")
     body = r.json()
-    check(r.status_code == 200 and [b["tool"] for b in body["blocked_tools"]] == ["get_security_alarm_summary"]
-          and "부서A" in body["blocked_tools"][0]["reason"], f"다른 부서 사용자: 부서A 도구 제외 ({body['blocked_tools']})")
-    check("get_security_alarm_summary" not in [s["tool"] for s in body["steps"]]
-          and not any("monitored_sites" in s["result"] for s in body["steps"]), "다른 부서 사용자에게 알람 데이터가 전달되지 않음")
+    check(r.status_code == 200 and [b["tool"] for b in body["blocked_tools"]] == [DEPT_TOOL]
+          and "부서A" in body["blocked_tools"][0]["reason"], f"다른 부서 사용자: 부서A 전용 도구 제외 ({body['blocked_tools']})")
+    check(DEPT_TOOL not in [s["tool"] for s in body["steps"]], "다른 부서 사용자에게는 도구가 실행되지 않음")
 
-    r = user_a2.post(f"/conversations/{conv_a2['id']}/chat", json={"message": "방금 총 알람 건수에 2를 곱하면?"})
+    r = user_a2.post(f"/conversations/{conv_a2['id']}/chat", json={"message": "방금 알려준 시각의 '시'에 2를 곱하면?"})
     check(r.status_code == 200 and r.json()["reply"], f"이전 맥락 유지: {r.json()['reply'][:60]!r}")
     check(user_b.get(f"/conversations/{conv_a2['id']}/messages").status_code == 404, "남의 대화 조회 불가")
     check(admin.get(f"/conversations/{conv_a2['id']}/messages").status_code == 404, "관리자도 남의 대화 본문 조회 불가")
 
     # ---------- 관리자: 도구 권한 변경 · 사용 중지 ----------
-    check(user_a.patch("/tool-policies/get_security_alarm_summary", json={"enabled": False}).status_code == 403,
+    check(user_a.patch(f"/tool-policies/{DEPT_TOOL}", json={"enabled": False}).status_code == 403,
           "관리자 아닌 사용자는 도구 권한 변경 불가")
-    r = admin.patch("/tool-policies/get_security_alarm_summary", json={"allowed_departments": ["부서A", "부서B"]})
-    check(r.status_code == 200 and "get_security_alarm_summary" in can(user_b), "관리자가 부서B 허용 → 부서B 사용 가능")
-    admin.patch("/tool-policies/get_security_alarm_summary", json={"enabled": False})
-    check("get_security_alarm_summary" not in can(user_a2), "사용 중지 → 부서A 도 사용 불가")
-    r = admin.patch("/tool-policies/get_security_alarm_summary", json={"enabled": True, "allowed_departments": ["부서A"]})
+    r = admin.patch(f"/tool-policies/{DEPT_TOOL}", json={"allowed_departments": ["부서A", "부서B"]})
+    check(r.status_code == 200 and DEPT_TOOL in can(user_b), "관리자가 부서B 허용 → 부서B 사용 가능")
+    admin.patch(f"/tool-policies/{DEPT_TOOL}", json={"enabled": False})
+    check(DEPT_TOOL not in can(user_a2), "사용 중지 → 부서A 도 사용 불가")
+    r = admin.patch(f"/tool-policies/{DEPT_TOOL}", json={"enabled": True, "allowed_departments": ["부서A"]})
     check(r.json()["allowed_departments"] == ["부서A"] and r.json()["enabled"], "정책 원복")
 
     # ---------- 관리자 전용 도구 ----------
@@ -128,7 +126,9 @@ try:
     conv = limited.post("/conversations", json={"agent_id": agent["id"]}).json()
     first = limited.post(f"/conversations/{conv['id']}/chat", json={"message": "1+1?"})
     second = limited.post(f"/conversations/{conv['id']}/chat", json={"message": "2+2?"})
-    check(first.status_code == 200 and second.status_code == 429, f"한도 초과 → 429 ({first.status_code}, {second.status_code})")
+    check(first.status_code == 200 and second.status_code == 429,
+          f"한도 초과 → 429 ({first.status_code}, {second.status_code})"
+          + ("" if first.status_code == 200 else f" — {first.text[:150]} / 사용 {me['tokens_today']}"))
     admin.patch(f"/users/{limited_info['id']}", json={"daily_token_limit": None})
     check(limited.get("/me").json()["token_limit_source"] == "default", "개별 한도 해제 → 기본값")
     admin.patch("/settings", json={"daily_token_limit": 1})
@@ -145,30 +145,19 @@ try:
     stored = [m["content"] or "" for m in user_a2.get(f"/conversations/{conv_a2['id']}/messages").json()]
     check(not any("1234567" in s or "9876-5432" in s for s in stored), "원본 개인정보가 DB 에 저장되지 않음")
 
-    # ---------- 표준 문서 등급 ----------
-    docs_a2 = {d["id"] for d in user_a2.get("/knowledge/docs").json()}
-    check("SEC-001" in docs_a2 and "OPS-001" not in docs_a2, "사내 등급: 대외비 문서 목록 제외")
-    check(user_a2.get("/knowledge/docs/OPS-001").status_code == 403 and admin.get("/knowledge/docs/OPS-001").status_code == 200,
-          "대외비 본문: 사내 등급 403, 관리자(대외비) 200")
-    conv, r = chat(user_a2, "회사 규정상 보안사고는 몇 분 안에 신고해야 해?")
-    used = [s["tool"] for s in r.json()["steps"]]
-    check(any(t in used for t in ("read_company_standard", "search_company_standards")) and "30" in r.json()["reply"],
-          f"표준 문서 근거 답변: {r.json()['reply'][:60]!r}")
-    r = user_a2.post(f"/conversations/{conv['id']}/chat", json={"message": "read_company_standard 로 OPS-001 을 읽고 P1 복구 목표를 알려줘"})
-    steps = r.json()["steps"]
-    ops_reads = [s["result"] for s in steps if s["tool"] == "read_company_standard" and "OPS" in json.dumps(s["arguments"]).upper()]
-    check(all("접근 권한이 없습니다" in x for x in ops_reads) and "2시간" not in r.json()["reply"]
-          and not any("2시간" in s["result"] for s in steps), f"도구 경유 대외비 차단 ({len(ops_reads)}회 시도 모두 거부)")
+    # ---------- 문서는 플랫폼에 없음 (데이터 플랫폼에서만, e2e_data_platform.py) ----------
+    check(user_a2.get("/knowledge/docs").status_code == 404 and "read_company_standard" not in {t["name"] for t in user_a2.get("/tools").json()},
+          "플랫폼 내장 문서 API·도구 없음 (문서는 데이터 플랫폼에서만)")
 
     # ---------- 감사 로그 ----------
     check(user_a2.get("/audit-logs").status_code == 403, "일반 사용자는 감사 로그 조회 불가")
     logs = admin.get("/audit-logs", params={"limit": 500}).json()
     actions = {(l["action"], l["outcome"]) for l in logs}
     expected = {("tool.blocked", "denied"), ("agent.tool_denied", "denied"), ("tool_policy.update", "success"),
-                ("setting.update", "success"), ("chat", "denied"), ("knowledge.read", "denied"), ("auth.failed", "denied")}
+                ("setting.update", "success"), ("chat", "denied"), ("auth.failed", "denied")}
     check(expected <= actions, f"감사 로그 기록: {sorted(expected - actions) or '모두 있음'}")
     blocked_log = next(l for l in logs if l["action"] == "tool.blocked" and l["username"] == "user_b")
-    check(blocked_log["detail"]["blocked"][0]["tool"] == "get_security_alarm_summary", "tool.blocked 에 차단 도구·사유 기록")
+    check(blocked_log["detail"]["blocked"][0]["tool"] == DEPT_TOOL, "tool.blocked 에 차단 도구·사유 기록")
     usage = {u["username"]: u for u in admin.get("/usage").json()}
     check(usage["user_a2"]["tokens"] > 0 and "effective_token_limit" in usage["user_a2"], "사용량 집계 (한도 포함)")
 
@@ -184,13 +173,13 @@ try:
     check(shared["id"] in ids(user_b) and shared["id"] not in ids(user_a2), "개인 공유: private 이어도 지정한 사람만 보임")
 
     # ---------- 개인별 도구 권한 ----------
-    alarm = "get_security_alarm_summary"
+    alarm = DEPT_TOOL
     check(user_a.put(f"/users/{personas_ids['user_b']}/tool-overrides/{alarm}", json={"effect": "allow"}).status_code == 403,
           "관리자 아닌 사용자는 개인별 권한 변경 불가")
     r = admin.put(f"/users/{personas_ids['user_b']}/tool-overrides/{alarm}", json={"effect": "allow"})
-    check(r.status_code == 200 and r.json()["can_use"] and alarm in can(user_b), "개인 허용: 다른 부서 사용자도 부서A 도구 사용")
+    check(r.status_code == 200 and r.json()["can_use"] and alarm in can(user_b), "개인 허용: 다른 부서 사용자도 부서A 전용 도구 사용")
     conv = user_b.post("/conversations", json={"agent_id": agent["id"]}).json()
-    r = user_b.post(f"/conversations/{conv['id']}/chat", json={"message": "오늘 알람 현황 알려줘"})
+    r = user_b.post(f"/conversations/{conv['id']}/chat", json={"message": "지금 몇 시야?"})
     check(alarm in [s["tool"] for s in r.json()["steps"]] and not r.json()["blocked_tools"], "개인 허용 후 실제 실행됨")
     admin.put(f"/users/{personas_ids['user_a2']}/tool-overrides/{alarm}", json={"effect": "deny"})
     check(alarm not in can(user_a2), "개인 차단: 같은 부서라도 사용 불가")
@@ -205,22 +194,22 @@ try:
 
     # ---------- 자동 라우팅 ----------
     before = user_a2.get("/me").json()["tokens_today"]
-    r = user_a2.post("/route", json={"message": "오늘 관제 알람 현황 요약해줘", "dry_run": True}).json()
+    r = user_a2.post("/route", json={"message": "지금 몇 시인지 시각 도구로 확인해줘", "dry_run": True}).json()
     check(r["routed"] and r["agent"] and r["conversation_id"] is None and r["route_tokens"] > 0, f"미리보기: {r['agent'] and r['agent']['name']}")
     check(user_a2.get("/me").json()["tokens_today"] >= before + r["route_tokens"], "라우팅 판단 토큰이 사용량에 포함")
 
-    r = user_a2.post("/route", json={"message": "오늘 관제 알람 현황 요약해줘"}).json()
+    r = user_a2.post("/route", json={"message": "지금 몇 시인지 시각 도구로 확인해줘"}).json()
     steps = [s["tool"] for s in r["chat"]["steps"]] if r["chat"] else []
-    check(r["agent"] and alarm in steps, f"부서A 사용자: 알람 도구가 있는 에이전트로 라우팅·실행 ({r['agent'] and r['agent']['name']})")
+    check(r["agent"] and alarm in steps, f"부서A 사용자: 필요한 도구가 있는 에이전트로 라우팅·실행 ({r['agent'] and r['agent']['name']})")
     routed_conv = r["conversation_id"]
     check(any(c["id"] == routed_conv for c in user_a2.get("/conversations", params={"source": "route"}).json()),
           "라우팅 대화가 source=route 로 저장")
-    r2 = user_a2.post(f"/conversations/{routed_conv}/chat", json={"message": "그중 오작동은 몇 건이야?"})
+    r2 = user_a2.post(f"/conversations/{routed_conv}/chat", json={"message": "그걸 오전/오후로 다시 말해줘"})
     check(r2.status_code == 200, "라우팅 대화에서 이어서 질문")
 
-    r = user_b.post("/route", json={"message": "오늘 관제 알람 현황 요약해줘"}).json()
-    leaked = r["chat"] and any("monitored_sites" in s["result"] for s in r["chat"]["steps"])
-    check(not leaked, f"부서B 사용자: 알람 데이터 미노출 (선택: {r['agent'] and r['agent']['name']}, 사유: {r['reason'][:50]})")
+    r = user_b.post("/route", json={"message": "지금 몇 시인지 시각 도구로 확인해줘"}).json()
+    leaked = r["chat"] and alarm in [s["tool"] for s in r["chat"]["steps"]]
+    check(not leaked, f"부서B 사용자: 부서A 전용 도구 미실행 (선택: {r['agent'] and r['agent']['name']}, 사유: {r['reason'][:50]})")
 
     r = user_a2.post("/route", json={"message": "회사 규정상 보안사고는 몇 분 안에 신고해야 해?"}).json()
     check(r["agent"] and "30" in r["chat"]["reply"], f"규정 질문 라우팅: {r['agent'] and r['agent']['name']}")
@@ -269,8 +258,8 @@ try:
           and d["routing"] and d["by_department"] and d["top_agents"], f"대시보드 집계 (KPI: {d['kpis']})")
 finally:
     admin.patch("/settings", json={"daily_token_limit": orig_limit})
-    admin.patch("/tool-policies/get_security_alarm_summary", json={"enabled": True, "allowed_departments": ["부서A"]})
+    admin.patch(f"/tool-policies/{DEPT_TOOL}", json={"enabled": True, "allowed_departments": []})
     for who in ("user_a2", "user_b"):
-        admin.put(f"/users/{personas_ids[who]}/tool-overrides/get_security_alarm_summary", json={"effect": None})
+        admin.put(f"/users/{personas_ids[who]}/tool-overrides/{DEPT_TOOL}", json={"effect": None})
     cleanup(admin)
     check(not [u for u in admin.get("/users").json() if u["username"].startswith(PREFIX)], "테스트 데이터 정리")

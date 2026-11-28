@@ -1,0 +1,22 @@
+{
+  "_설명": "MOCK 데이터 플랫폼의 권한 정보(IAM). 에이전트 플랫폼과 별개로 관리되는 '데이터 권한의 원천'이다. 파일을 고치면 다음 요청부터 바로 반영된다 (서버 재시작 불필요).",
+  "users": {
+    "admin":   {"name": "관리자", "employee_id": "E9001", "department": "플랫폼팀", "title": "매니저", "clearance": "internal", "roles": [], "status": "active",
+                "_시나리오": "플랫폼 관리자라도 데이터 권한은 없다 (직무 분리)"},
+    "user_a":  {"name": "김에이", "employee_id": "E1001", "department": "부서A", "title": "팀장", "clearance": "confidential", "roles": ["sales_manager"], "status": "active",
+                "_시나리오": "부서A 팀장: 팀원 연락처, 부서 영업 전체, 대외비 문서(부서A 한정 포함), 고객 정보(승인·마스킹)"},
+    "user_a2": {"name": "이에이", "employee_id": "E1002", "department": "부서A", "title": "사원", "clearance": "internal", "roles": ["sales_staff"], "status": "active",
+                "_시나리오": "부서A 사원: 본인 담당 영업만, 사내 등급 문서만, 고객 정보 승인 만료"},
+    "user_b":  {"name": "박비", "employee_id": "E2001", "department": "부서B", "title": "대리", "clearance": "confidential", "roles": ["hr_officer"], "status": "active",
+                "_시나리오": "부서B 인사 담당: 전 직원 인사 정보, 영업 상세 불가(집계만), 대외비 문서(부서B 한정 포함), 고객 정보(개인정보 포함 승인)"},
+    "user_c":  {"name": "최씨", "employee_id": "E3001", "department": "부서C", "title": "사원", "clearance": "internal", "roles": [], "status": "suspended",
+                "_시나리오": "데이터 권한 정지 → 모든 데이터 403"},
+    "docs_admin": {"name": "문서 관리자", "employee_id": "E8001", "department": "경영지원팀", "title": "매니저", "clearance": "confidential", "roles": ["doc_admin"], "status": "active",
+                "_시나리오": "데이터 플랫폼 포털 전용 (에이전트 플랫폼 계정 없음). 회사 공용 컬렉션(회사 표준·사내 공유)에 올리기, 모든 업로드 문서 삭제"}
+  },
+  "grants": [
+    {"user": "user_a",  "dataset": "customers", "purpose": "고객 VOC 분석",       "expires": "2027-12-31", "pii": false},
+    {"user": "user_a2", "dataset": "customers", "purpose": "고객 상담 지원",      "expires": "2026-09-30", "pii": false},
+    {"user": "user_b",  "dataset": "customers", "purpose": "고객 개인정보 정정 처리", "expires": "2027-06-30", "pii": true}
+  ]
+}
