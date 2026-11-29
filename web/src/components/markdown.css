@@ -1,0 +1,123 @@
+/* 모델이 쓴 글(마크다운)을 그리는 모양. Md 컴포넌트(Common.tsx)가 .md 로 감싼다 */
+.md {
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.md > :first-child {
+  margin-top: 0;
+}
+.md > :last-child {
+  margin-bottom: 0;
+}
+.md p,
+.md ul,
+.md ol,
+.md blockquote,
+.md pre,
+.md .md-table {
+  margin: 0 0 0.8em;
+}
+.md h1,
+.md h2,
+.md h3,
+.md h4,
+.md h5,
+.md h6 {
+  margin: 1.1em 0 0.5em;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.md h1 {
+  font-size: 1.4em;
+}
+.md h2 {
+  font-size: 1.25em;
+}
+.md h3 {
+  font-size: 1.12em;
+}
+.md h4,
+.md h5,
+.md h6 {
+  font-size: 1em;
+}
+.md ul,
+.md ol {
+  padding-left: 1.5em;
+}
+.md li > p {
+  margin: 0;
+}
+.md li + li {
+  margin-top: 0.2em;
+}
+/* 할 일 목록(- [ ]) 은 점 대신 체크 상자만 보인다 */
+.md li.task-list-item {
+  list-style: none;
+  margin-left: -1.3em;
+}
+.md li.task-list-item input {
+  margin-right: 0.4em;
+}
+.md blockquote {
+  padding: 0.2em 0.9em;
+  border-left: 3px solid #d9d9d9;
+  color: #595959;
+}
+.md hr {
+  border: 0;
+  border-top: 1px solid #ececec;
+  margin: 1em 0;
+}
+.md code {
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  background: #f2f3f5;
+  font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+  font-size: 0.9em;
+}
+.md pre {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #f6f7f9;
+  overflow-x: auto;
+  overflow-wrap: normal;
+}
+.md pre code {
+  padding: 0;
+  background: none;
+  font-size: 0.88em;
+  white-space: pre;
+}
+/* 표: 넓으면 말풍선 안에서 가로로 민다 */
+.md .md-table {
+  overflow-x: auto;
+}
+.md table {
+  border-collapse: collapse;
+  font-size: 0.95em;
+  overflow-wrap: normal;
+}
+.md th,
+.md td {
+  padding: 6px 12px;
+  border: 1px solid #e3e3e3;
+  text-align: left;
+  vertical-align: top;
+}
+.md th {
+  background: #f6f7f9;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.md td[align="right"],
+.md th[align="right"] {
+  text-align: right;
+}
+.md td[align="center"],
+.md th[align="center"] {
+  text-align: center;
+}
+.md a {
+  color: #1677ff;
+}

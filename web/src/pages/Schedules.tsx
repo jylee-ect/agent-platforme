@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Radio, Select, Space, Switch, Table, Tag, Typography } from "antd";
 import { useState } from "react";
 import { Link } from "react-router";
+import { Md } from "../components/Common";
 import { api, errorMessage, type Agent, type Me, type Schedule, type ScheduleRun } from "../lib/api";
 import { seesAll } from "../lib/auth";
 
@@ -236,7 +237,7 @@ function RunsDrawer({ schedule, onClose }: { schedule: Schedule; onClose: () => 
           expandedRowRender: (r) => (
             <Space direction="vertical" style={{ width: "100%" }}>
               {r.error && <Typography.Text type="danger">{r.error}</Typography.Text>}
-              {r.reply_preview && <div style={{ whiteSpace: "pre-wrap" }}>{r.reply_preview}</div>}
+              {r.reply_preview && <Md text={r.reply_preview} />}
               <ResultLink {...r} />
             </Space>
           ),

@@ -1,6 +1,8 @@
 import { Collapse, Space, Tag, Timeline, Tooltip, Typography } from "antd";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import type { Agent, Trace, TraceEvent } from "../lib/api";
+import "./markdown.css";
 
 const MCP_TAG: Record<string, { color: string; label: string }> = {
   none: { color: "default", label: "공개 안 함" },
@@ -28,14 +30,24 @@ export function McpTag({ agent }: { agent: Agent }) {
   );
 }
 
-// 모델이 쓴 글을 그린다. 마크다운 안의 HTML 은 실행하지 않고(기본 동작), 외부 이미지는 불러오지 않는다
+// 모델이 쓴 글을 마크다운으로 그린다 (제목·목록·굵게·코드 + GFM: 표·취소선·할 일 목록·주소 자동 링크). 모양은 markdown.css.
+// 마크다운 안의 HTML 은 실행하지 않고(기본 동작), 외부 이미지는 불러오지 않는다
 // (이미지 주소는 대화 내용을 밖으로 빼내는 통로가 될 수 있다).
 export function Md({ text }: { text: string }) {
   return (
-    <div className="md" style={{ lineHeight: 1.7, overflowWrap: "anywhere" }}>
+    <div className="md">
       <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
         disallowedElements={["img"]}
-        components={{ a: ({ children, href }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> }}
+        components={{
+          a: ({ children, href }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>,
+          // 넓은 표는 말풍선을 밀어내지 않고 그 안에서 가로로 민다
+          table: ({ children }) => (
+            <div className="md-table">
+              <table>{children}</table>
+            </div>
+          ),
+        }}
       >
         {text}
       </ReactMarkdown>

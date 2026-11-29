@@ -246,7 +246,7 @@ export function ChatPage() {
           {agent.name}
         </Typography.Title>
         <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>
-          {agent.description} · 모델 {agent.model} · 도구 {agent.tools.join(", ") || "없음"}
+          {[agent.description, `모델 ${agent.model}`, `도구 ${agent.tools.join(", ") || "없음"}`].filter(Boolean).join(" · ")}
         </Typography.Paragraph>
         {blocked.length > 0 && (
           <Alert

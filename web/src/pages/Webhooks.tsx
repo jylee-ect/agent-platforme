@@ -2,7 +2,7 @@ import { PlusOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Switch, Table, Tag, Typography } from "antd";
 import { useState } from "react";
-import { Json } from "../components/Common";
+import { Json, Md } from "../components/Common";
 import { api, errorMessage, type Agent, type Me, type Webhook, type WebhookEvent, type WebhookWithToken } from "../lib/api";
 import { seesAll } from "../lib/auth";
 import { ResultLink, RUN_STATUS } from "./Schedules";
@@ -234,7 +234,7 @@ function EventResult({ event }: { event: WebhookEvent }) {
         {event.tokens != null && <Typography.Text type="secondary">토큰 {event.tokens.toLocaleString()}</Typography.Text>}
       </span>
       {event.error && <Typography.Text type="danger">{event.error}</Typography.Text>}
-      {event.reply_preview && <div style={{ whiteSpace: "pre-wrap" }}>{event.reply_preview}</div>}
+      {event.reply_preview && <Md text={event.reply_preview} />}
       <ResultLink orchestration_id={event.orchestration_id} conversation_id={null} />
     </Space>
   );
