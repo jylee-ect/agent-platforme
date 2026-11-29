@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from .. import audit
 from ..db import RunTrace, User, get_session, utcnow
-from ..policy import is_admin
+from ..policy import SEE_ALL_ROLES, can_see_all
 from ..scheduler import as_utc
 from ..schemas import FeedbackIn, FeedbackOut, RunTraceOut
 from ..security import get_current_user, require_roles
@@ -41,23 +41,23 @@ def trace_out(session: Session, t: RunTrace, viewer: User) -> dict:
 
 def _get(session: Session, run_id: int, user: User, owner_only: bool = False) -> RunTrace:
     t = session.get(RunTrace, run_id)
-    if t is None or not (t.user_id == user.id or (is_admin(user) and not owner_only)):
+    if t is None or not (t.user_id == user.id or (can_see_all(user) and not owner_only)):
         raise HTTPException(404, f"실행 추적 {run_id} 를 찾을 수 없습니다")
     return t
 
 
 @router.get("/runs/{run_id}", response_model=RunTraceOut,
-            summary="실행 추적: 모델 호출·도구 실행·승인·위임 단계별 시간과 토큰 (관리자는 남의 것을 메타데이터만)")
+            summary="실행 추적: 모델 호출·도구 실행·승인·위임 단계별 시간과 토큰 (관리자·보안 담당자는 남의 것을 메타데이터만)")
 def get_run(run_id: int, user: User = Depends(get_current_user), session: Session = Depends(get_session)):
     return trace_out(session, _get(session, run_id, user), user)
 
 
-@router.get("/runs", response_model=list[RunTraceOut], summary="내 실행 추적 목록 (관리자는 all=true 로 전체 메타데이터)")
+@router.get("/runs", response_model=list[RunTraceOut], summary="내 실행 추적 목록 (관리자·보안 담당자는 all=true 로 전체 메타데이터)")
 def list_runs(conversation_id: int | None = None, orchestration_id: int | None = None, all: bool = Query(False),
               limit: int = Query(50, ge=1, le=500), user: User = Depends(get_current_user),
               session: Session = Depends(get_session)):
     stmt = select(RunTrace).order_by(RunTrace.id.desc()).limit(limit)
-    if not (all and is_admin(user)):
+    if not (all and can_see_all(user)):
         stmt = stmt.where(RunTrace.user_id == user.id)
     if conversation_id is not None:
         stmt = stmt.where(RunTrace.conversation_id == conversation_id)
@@ -78,10 +78,10 @@ def give_feedback(run_id: int, body: FeedbackIn, user: User = Depends(get_curren
     return trace_out(session, t, user)
 
 
-@router.get("/feedback", response_model=list[FeedbackOut], summary="답변 피드백 목록 (관리자). 👎 와 의견으로 개선점 찾기")
+@router.get("/feedback", response_model=list[FeedbackOut], summary="답변 피드백 목록 (관리자·보안 담당자). 👎 와 의견으로 개선점 찾기")
 def list_feedback(rating: int | None = Query(None, description="1 또는 -1"), days: int = Query(30, ge=1, le=365),
                   agent_id: int | None = None, limit: int = Query(200, ge=1, le=1000),
-                  _: User = Depends(require_roles("admin")), session: Session = Depends(get_session)):
+                  _: User = Depends(require_roles(*SEE_ALL_ROLES)), session: Session = Depends(get_session)):
     stmt = (select(RunTrace).where(RunTrace.rating.is_not(None), RunTrace.feedback_at >= utcnow() - timedelta(days=days))
             .order_by(RunTrace.feedback_at.desc()).limit(limit))
     if rating in (1, -1):

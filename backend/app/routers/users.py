@@ -7,6 +7,7 @@ from .. import audit
 from ..config import AUTH_MODE, SESSION_COOKIE_SECURE, SESSION_TTL_HOURS
 from ..db import Agent, Conversation, OAuthGrant, Orchestration, Schedule, User, UserToolOverride, Webhook, get_session
 from ..governance_store import effective_token_limit, revoke_user_grants, tokens_used_today
+from ..policy import SEE_ALL_ROLES
 from ..schemas import DirectoryEntry, LoginRequest, MeOut, Persona, UserCreate, UserOut, UserUpdate, UserWithKey
 from ..security import (SESSION_COOKIE, create_session, delete_session, generate_api_key, get_current_user, hash_api_key,
                         require_roles, same_origin)
@@ -76,8 +77,8 @@ def departments(_: User = Depends(get_current_user), session: Session = Depends(
     return sorted(d for d in session.scalars(select(User.department).distinct()) if d)
 
 
-@router.get("/users", response_model=list[UserOut])
-def list_users(_: User = Depends(admin_only), session: Session = Depends(get_session)):
+@router.get("/users", response_model=list[UserOut], summary="사용자 목록 (관리자·보안 담당자)")
+def list_users(_: User = Depends(require_roles(*SEE_ALL_ROLES)), session: Session = Depends(get_session)):
     return session.scalars(select(User).order_by(User.id)).all()
 
 

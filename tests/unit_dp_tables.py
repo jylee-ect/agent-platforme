@@ -225,6 +225,29 @@ check(set(dp.TABLES.seed()) == HR and dp.TABLES.get("contracts", missing_ok=True
       "예전 저장소: 새로 추가된 인사 테이블만 생기고, 지운 예전 기본 테이블은 그대로 없음")
 dp.TABLES.reset()
 
+# ---------- 보안 담당자 (IAM 역할 security_officer): 모든 서비스 전체 열람 ----------
+def svc(user: str, service: str, path: str, **params):
+    return client.get(f"/{service}{path}", params=params, headers={"X-Platform-Identity": dp.sign_console(user, service)})
+
+
+sec = {t["table"]: t for t in client.get("/tables/tables", headers=as_user("security")).json()["tables"]}
+check(set(sec) == BASIC | HR and all(t["restrictions"].startswith("전체 열람") for t in sec.values()),
+      "보안 담당자: 테이블 9개 모두 전체 열람 (테이블마다 권한을 넣지 않아도)")
+v = rows("security", "SELECT customer_name FROM voc_tickets")
+check(len(v) == 12 and not any("***" in r["customer_name"] for r in v), "보안 담당자: 행 필터·마스킹 없이 VOC 12건")
+c6 = rows("security", "SELECT contract_id, margin_rate FROM contracts")
+check(len(c6) == 6 and c6[0]["margin_rate"] is not None, "보안 담당자: 부서 한정 테이블(contracts)과 숨긴 컬럼까지")
+emps = svc("security", "hr", "/employees").json()["employees"]
+check(len(emps) == 7 and all("salary" in e for e in emps), "보안 담당자: 인사정보 전 직원 전체 항목 (HR-5)")
+check(len(svc("security", "sales", "/deals").json()["deals"]) == len(dp.DEALS), "보안 담당자: 영업 건 전체 (SALES-5)")
+d = svc("security", "documents", "/search").json()
+check(d["hidden_count"] == 0 and len(d["documents"]) == len(dp.STORE.docs), "보안 담당자: 등급·부서 한정 없이 모든 문서 (DOC-3)")
+cu = svc("security", "customers", "/search")
+check(cu.status_code == 200 and len(cu.json()["customers"]) == 5 and "*" not in cu.json()["customers"][0]["name"],
+      "보안 담당자: 고객 정보를 승인 없이 개인정보까지 (CUS-4), 한 번에 5건 제한은 그대로")
+check(svc("admin", "sales", "/deals").status_code == 403 and svc("admin", "customers", "/search").status_code == 403,
+      "플랫폼 관리자는 여전히 데이터 권한 없음 (직무 분리 유지)")
+
 # ---------- 기존 서비스는 그대로 ----------
 check(client.get("/sales/summary", headers={"X-Platform-Identity": dp.sign_console("user_a", "sales")}).status_code == 200,
       "기존 서비스(영업)는 그대로 동작")

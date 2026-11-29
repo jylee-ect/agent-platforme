@@ -20,7 +20,7 @@ def main() -> None:
     sub.add_parser("list-users")
     p = sub.add_parser("create-user")
     p.add_argument("username")
-    p.add_argument("--role", choices=["admin", "builder", "user"], default="user")
+    p.add_argument("--role", choices=["admin", "security", "builder", "user"], default="user")
     p.add_argument("--clearance", choices=["public", "internal", "confidential"], default="internal")
     p.add_argument("--department", default="")
     p.add_argument("--display-name", default="")

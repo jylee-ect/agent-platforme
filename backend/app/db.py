@@ -43,7 +43,7 @@ class User(Base):
     username: Mapped[str] = mapped_column(String(50), unique=True)
     display_name: Mapped[str] = mapped_column(String(100), default="")
     department: Mapped[str] = mapped_column(String(100), default="")
-    role: Mapped[str] = mapped_column(String(20), default="user")  # admin | builder | user
+    role: Mapped[str] = mapped_column(String(20), default="user")  # admin | security | builder | user
     clearance: Mapped[str] = mapped_column(String(20), default="internal")  # public | internal | confidential
     api_key_hash: Mapped[str] = mapped_column(String(64), unique=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)

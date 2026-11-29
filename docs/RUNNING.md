@@ -2,7 +2,7 @@
 
 처음 띄우는 가장 짧은 순서는 [README](../README.md)에 있습니다. 이 문서는 그다음에 필요한 것들입니다: 따로 띄우기, 포털 빌드, 테스트, 환경변수.
 
-> ⚠️ **테스트 모드**: 지금은 `AUTH_MODE=mock`이라 **비밀번호 없이 아무 사용자(관리자 포함)로 들어갈 수 있습니다.** `run_all.cmd`는 `127.0.0.1`(이 PC)에서만 열지만, `run_backend.ps1`·`run_frontend.ps1`은 `0.0.0.0`에서 대기하므로 이 스크립트로 띄울 때는 방화벽에서 8000·8501 포트를 사내망(또는 이 PC)으로 제한하세요. 전사 배포 전 과제는 [GOVERNANCE.md §7](GOVERNANCE.md)에 있습니다.
+> ⚠️ **테스트 모드**: 지금은 `AUTH_MODE=mock`이라 **비밀번호 없이 아무 사용자(관리자 포함)로 들어갈 수 있습니다.** `run_all.cmd`는 `127.0.0.1`(이 PC)에서만 열지만, `run_backend.ps1`은 `0.0.0.0`에서 대기하므로 이 스크립트로 띄울 때는 방화벽에서 8000 포트를 사내망(또는 이 PC)으로 제한하세요. 전사 배포 전 과제는 [GOVERNANCE.md §7](GOVERNANCE.md)에 있습니다.
 
 ## 1. 최초 설치 (1회)
 
@@ -32,15 +32,14 @@ $env:GPT_API = "sk-..."
 
 ## 2. 한 번에 띄우기 (권장)
 
-MOCK 시스템 3개, 백엔드(+포털), Streamlit 화면을 터미널 하나에서 띄웁니다. `Ctrl+C` 로 모두 꺼집니다.
+MOCK 시스템 3개와 백엔드(+포털)를 터미널 하나에서 띄웁니다. `Ctrl+C` 로 모두 꺼집니다.
 
 ```powershell
 .\run_all.cmd                  # 또는 .\.venv\Scripts\python.exe run_all.py
-.\run_all.cmd --no-streamlit   # 예전 Streamlit 화면은 빼고
 .\restart.cmd                  # 떠 있는 것을 끄고 다시 띄움 (= run_all.py --restart)
 ```
 
-- 포털 `http://127.0.0.1:8000/app/`, Streamlit `http://127.0.0.1:8501/`, API 문서(Swagger) `http://127.0.0.1:8000/docs`. 모두 이 PC 에서만 접속됩니다(127.0.0.1).
+- 포털 `http://127.0.0.1:8000/app/`, API 문서(Swagger) `http://127.0.0.1:8000/docs`. 모두 이 PC 에서만 접속됩니다(127.0.0.1).
 - `run_all.cmd` 는 이미 떠 있는 서비스(포트 사용 중)를 건너뜁니다. `restart.cmd` 는 그 포트를 잡고 있는 파이썬 프로세스를 끄고 다시 띄웁니다(다른 터미널이나 `run_backend.ps1` 로 띄운 것도 포함). 파이썬이 아닌 프로그램이 포트를 쓰고 있으면 건드리지 않습니다.
 - 백엔드가 자동 재시작 없이 뜹니다. 백엔드 코드를 고쳤으면 `restart.cmd` 를 실행합니다.
 - `.cmd` 라서 아래의 PowerShell 스크립트 실행 설정과 상관없이 실행됩니다.
@@ -56,18 +55,11 @@ MOCK 시스템 3개, 백엔드(+포털), Streamlit 화면을 터미널 하나에
 
 ## 3. 따로 띄우기
 
-터미널 두 개를 열어 각각 실행합니다.
+백엔드만 따로 띄울 때 씁니다. 포털은 백엔드가 `/app/` 에서 함께 내줍니다.
 
 ```powershell
-.\run_backend.ps1      # 백엔드  0.0.0.0:8000 (코드를 수정하면 자동 재시작)
-.\run_frontend.ps1     # 프론트  0.0.0.0:8501
-```
-
-호스트와 포트를 바꾸려면 인자를 넘깁니다.
-
-```powershell
-.\run_backend.ps1 -BindHost 127.0.0.1 -Port 9000
-.\run_frontend.ps1 -Port 8600
+.\run_backend.ps1                                  # 백엔드 0.0.0.0:8000 (코드를 수정하면 자동 재시작)
+.\run_backend.ps1 -BindHost 127.0.0.1 -Port 9000   # 호스트와 포트 바꾸기
 ```
 
 > 스크립트 실행이 막히면(`이 시스템에서 스크립트를 실행할 수 없으므로…`) 다음을 한 번 실행합니다.
@@ -78,7 +70,7 @@ MOCK 시스템 3개, 백엔드(+포털), Streamlit 화면을 터미널 하나에
 `run_all.cmd` 는 MOCK 비밀값 2개를 알아서 넣습니다. 따로 띄울 때는 직접 넣습니다.
 
 ```powershell
-# 터미널 3: MOCK 사내 시스템 3개 (ITSM 티켓 MCP :9201, 출입관리 REST API :9202, 데이터 플랫폼 :9203)
+# 다른 터미널: MOCK 사내 시스템 3개 (ITSM 티켓 MCP :9201, 출입관리 REST API :9202, 데이터 플랫폼 :9203)
 .\.venv\Scripts\python.exe mock_systems\run_mock_systems.py
 
 # 백엔드는 MOCK 비밀값 2개를 환경변수로 넣고 실행
@@ -91,31 +83,18 @@ $env:MOCK_DP_IDENTITY_SECRET = "mock-identity-secret"   # 데이터 플랫폼 �
 
 ### PowerShell
 
-가상환경을 켜면 `uvicorn`, `streamlit`을 바로 쓸 수 있습니다.
+가상환경을 켜면 `uvicorn`을 바로 쓸 수 있습니다.
 
 ```powershell
 .\.venv\Scripts\Activate.ps1          # 프롬프트 앞에 (.venv) 가 붙으면 성공
-```
-
-**백엔드 (터미널 1)**
-
-```powershell
 cd backend
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-```
-
-**프론트엔드 (터미널 2)**
-
-```powershell
-cd frontend
-streamlit run app.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
 ```
 
 ### 가상환경을 켜지 않고 실행 (프로젝트 루트에서)
 
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000 --reload
-.\.venv\Scripts\python.exe -m streamlit run frontend\app.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
 ```
 
 ### Git Bash / Linux / macOS
@@ -125,27 +104,22 @@ source .venv/Scripts/activate      # Linux·macOS: source .venv/bin/activate
 export GPT_API="sk-..."
 
 uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000 --reload
-streamlit run frontend/app.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
 ```
 
 ### 커맨드 주의사항
 
 | 항목 | 설명 |
 |---|---|
-| Streamlit 실행 방식 | `python app.py`가 아니라 **`streamlit run app.py`**(또는 `python -m streamlit run app.py`)로 실행합니다. `python`으로 직접 실행하면 화면이 뜨지 않습니다. |
 | uvicorn 앱 경로 | `app.main:app`은 `backend/` 기준 경로입니다. 루트에서 실행하면 `--app-dir backend`를 붙입니다. |
 | `--reload` | 개발용입니다. 운영 환경에서는 빼고 `--workers 2`처럼 워커 수를 지정합니다. |
-| `--server.headless true` | Streamlit 첫 실행 때 나오는 이메일 입력 프롬프트를 건너뛰고, 브라우저 자동 열기를 끕니다. |
-| 백엔드만 내부에 두기 | 백엔드를 `--host 127.0.0.1`로 띄워도 같은 PC의 Streamlit은 정상 동작합니다. Streamlit이 서버 쪽에서 백엔드를 호출하기 때문입니다. |
-| 프론트·백엔드를 다른 PC에 둘 때 | 프론트 실행 전에 `$env:BACKEND_URL = "http://<백엔드IP>:8000"`을 설정합니다. |
 | Windows 방화벽 | 첫 실행 때 "Python 액세스 허용" 창이 뜨면, 사내망에서 접속하려면 **개인/도메인 네트워크**를 허용합니다. |
 
 ### 종료
 
-각 터미널에서 `Ctrl + C`를 누릅니다. 포트가 계속 잡혀 있으면 다음으로 확인하고 정리합니다.
+터미널에서 `Ctrl + C`를 누릅니다. 포트가 계속 잡혀 있으면 다음으로 확인하고 정리합니다.
 
 ```powershell
-Get-NetTCPConnection -LocalPort 8000,8501 -State Listen | Select-Object LocalPort, OwningProcess
+Get-NetTCPConnection -LocalPort 8000 -State Listen | Select-Object LocalPort, OwningProcess
 Stop-Process -Id <OwningProcess>
 ```
 
@@ -170,7 +144,6 @@ $env:PYTHONIOENCODING = "utf-8"                     # 한글 출력 깨짐 방�
 .\.venv\Scripts\python.exe tests\unit_governance.py    # 거버넌스·커넥터·신원 토큰·웹훅 단위 (서버 불필요, GPT 호출 없음)
 .\.venv\Scripts\python.exe tests\unit_dp_tables.py     # MOCK 데이터 플랫폼 범용 테이블: CSV·권한·읽기 전용 SQL (서버 불필요, GPT 호출 없음)
 .\.venv\Scripts\python.exe tests\e2e_api.py            # API (백엔드 필요, GPT 약 25회 호출, 약 3~4분)
-.\.venv\Scripts\python.exe tests\ui_smoke.py           # 화면 (백엔드 필요, GPT 약 5회 호출)
 .\.venv\Scripts\python.exe tests\e2e_connectors.py     # 커넥터 (백엔드 + MOCK 시스템 필요)
 .\.venv\Scripts\python.exe tests\e2e_data_platform.py  # 데이터 플랫폼 권한 시나리오 (백엔드 + MOCK 시스템)
 .\.venv\Scripts\python.exe tests\e2e_webhooks.py       # 웹훅 (백엔드 필요)
@@ -179,6 +152,7 @@ $env:PYTHONIOENCODING = "utf-8"                     # 한글 출력 깨짐 방�
 .\.venv\Scripts\python.exe tests\e2e_mcp.py            # MCP 서버: OAuth·API 키·stdio, 사용자별 권한 (MOCK LLM 으로도 가능, 8절)
 .\.venv\Scripts\python.exe tests\e2e_portal.py          # 포털 API: 로그인 세션·같은 출처 검사·플레이그라운드
 .\.venv\Scripts\python.exe tests\web_e2e.py             # 실제 브라우저(Edge)로 포털 화면 전체 흐름. 먼저 build_web.ps1
+.\.venv\Scripts\python.exe tests\web_e2e_screens.py     # 실제 브라우저로 포털 운영 화면: 채팅·승인·멀티 에이전트·스케줄·웹훅·커넥터·대시보드·관리자 (GPT 약 10회)
 ```
 
 항목 수와 마지막 실행 결과는 [DEVELOPMENT_LOG.md §0](DEVELOPMENT_LOG.md)에 있습니다.
@@ -186,6 +160,8 @@ $env:PYTHONIOENCODING = "utf-8"                     # 한글 출력 깨짐 방�
 E2E·화면 테스트는 `AUTH_MODE=mock` 백엔드에서 테스트 사용자로 실행합니다. `zz_test_` 접두어 사용자·에이전트를 만들었다가 지우고, 바꾼 도구 권한·토큰 한도는 원래대로 되돌립니다.
 
 테스트끼리 `zz_test_` 정리가 겹치므로 동시에 돌리지 말고 하나씩 실행합니다.
+
+포털 화면 테스트를 `:8000` 이 아닌 다른 포트의 백엔드로 돌릴 때는 `BACKEND_URL` 을 주고, MOCK 데이터 플랫폼을 `MOCK_DP_CORS_ORIGINS=http://127.0.0.1:<포트>` 로 띄웁니다. 데이터 플랫폼 (MOCK) 화면은 브라우저가 `:9203` 을 직접 부르는데, 기본으로는 `:8000` 에서 온 요청만 받기 때문입니다.
 
 ## 7. 환경변수
 
@@ -198,14 +174,13 @@ E2E·화면 테스트는 `AUTH_MODE=mock` 백엔드에서 테스트 사용자로
 | `DATABASE_URL` | `sqlite:///backend/agent_platform.db` | PostgreSQL: `postgresql+psycopg://사용자:비밀번호@127.0.0.1:5432/DB이름` (비밀번호의 `@ : / # %`는 URL 인코딩) |
 | `DB_AUTO_CREATE` | `true` | PostgreSQL DB가 없으면 시작 시 만듦 (계정에 CREATEDB 권한 필요). 운영에서는 `false`. 테이블은 항상 자동 생성 |
 | `MAX_AGENT_STEPS` | `8` | 요청 1건당 최대 LLM↔도구 왕복 횟수 |
-| `BACKEND_URL` | `http://127.0.0.1:8000` | 프론트엔드가 호출할 백엔드 주소 |
+| `BACKEND_URL` | `http://127.0.0.1:8000` | 테스트(`tests/`)와 데모 스크립트(`setup_demo.py`, `send_event.py`)가 호출할 백엔드 주소 |
 | `AUTH_MODE` | `mock` | `mock`: 테스트 사용자 선택(`X-User`) / `api_key`: `X-API-Key`만 허용 |
 | `ADMIN_API_KEY` | - | (`api_key` 모드) 최초 관리자 키. 없으면 자동 생성해 `backend/initial_admin_key.txt`에 저장 |
 | `PII_MASKING` | `true` | 주민등록번호·카드번호·휴대폰번호 자동 마스킹 |
-| `DAILY_TOKEN_LIMIT` | `200000` | 일일 토큰 한도 **초기값** (최초 실행 시 DB로 복사, 이후 관리자 화면에서 변경). `0` = 제한 없음 |
+| `DAILY_TOKEN_LIMIT` | `200000` | 일일 토큰 한도 **초기값** (최초 실행 시 DB로 복사, 이후 관리자 화면의 토큰 한도에서 변경). `0` = 제한 없음 |
 | `DOCS_CONNECTOR` | `dp_docs` | 에이전트 문서 범위(컬렉션) 목록을 읽어 올 데이터 플랫폼 문서 커넥터 이름 |
-| `DATA_PORTAL_URL` | `http://127.0.0.1:9203/portal` | (프론트) 문서 화면의 데이터 플랫폼 포털 링크 |
-| `DATA_PLATFORM_URL` | `http://127.0.0.1:9203` | (프론트) 🧪 데이터 플랫폼 (MOCK) 시험 화면이 부르는 MOCK 데이터 플랫폼 주소 |
+| `DATA_PLATFORM_URL` | `http://127.0.0.1:9203` | 포털의 데이터 플랫폼 (MOCK) 화면과 `setup_demo.py` 가 쓰는 MOCK 데이터 플랫폼 주소 |
 | `GPT_ROUTER_MODEL` | `GPT_MODEL`과 같음 | 자동 라우팅에서 에이전트를 고르는 모델 |
 | `GPT_ROUTER_REASONING_EFFORT` | `GPT_REASONING_EFFORT`와 같음 | 라우터 모델의 reasoning_effort |
 | `ROUTER_MAX_CANDIDATES` | `30` | 후보 에이전트가 이보다 많으면 키워드로 먼저 추림 |
@@ -239,7 +214,7 @@ E2E·화면 테스트는 `AUTH_MODE=mock` 백엔드에서 테스트 사용자로
 | `gpt-6-luna` (기본) | **`none`이어야 함**. 다른 값이면 400 오류 | `none`, `low`, `medium`, `high`, `xhigh` (도구 없을 때) |
 | `gpt-4.1`, `gpt-4o` 계열 | **보내지 않음**으로 설정. 값을 보내면 400 오류 | 지원 안 함 |
 
-에이전트 관리 화면의 `reasoning_effort` 항목에서 에이전트마다 고를 수 있습니다.
+에이전트마다 다르게 하려면 에이전트를 만들거나 고칠 때 API(`POST`·`PATCH /agents`)의 `reasoning_effort` 값으로 정합니다. 포털 에이전트 화면에는 이 항목이 없습니다.
 
 ## 8. GPT 키 없이 시험 (MOCK LLM)
 

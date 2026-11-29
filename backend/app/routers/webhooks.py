@@ -12,7 +12,7 @@ from .. import audit
 from ..config import WEBHOOK_MAX_BYTES
 from ..context import client_ip
 from ..db import Agent, User, Webhook, WebhookEvent, get_session, utcnow
-from ..policy import can_view_agent, is_admin
+from ..policy import can_see_all, can_view_agent, is_admin
 from ..scheduler import as_utc
 from ..schemas import (WebhookCreate, WebhookEventOut, WebhookOut, WebhookTestRequest, WebhookUpdate,
                        WebhookWithToken)
@@ -56,9 +56,10 @@ def _check_agent(session: Session, owner: User, agent_id: int | None) -> None:
             raise HTTPException(404, f"Agent {agent_id} 를 찾을 수 없습니다")
 
 
-def _get(session: Session, webhook_id: int, user: User, owner_only: bool = False) -> Webhook:
+def _get(session: Session, webhook_id: int, user: User, owner_only: bool = False, read: bool = False) -> Webhook:
+    """read=True(조회)는 보안 담당자도 남의 것을 볼 수 있다. 수정·삭제는 소유자와 관리자만."""
     h = session.get(Webhook, webhook_id)
-    if h is None or not (h.owner_id == user.id or (is_admin(user) and not owner_only)):
+    if h is None or not (h.owner_id == user.id or (is_admin(user) and not owner_only) or (read and can_see_all(user))):
         raise HTTPException(404, f"Webhook {webhook_id} 를 찾을 수 없습니다")
     return h
 
@@ -119,11 +120,11 @@ async def receive(webhook_id: int, request: Request, background: BackgroundTasks
 
 # ---------- 관리 (소유자 · 관리자) ----------
 
-@router.get("/webhooks", response_model=list[WebhookOut], summary="내 웹훅 (관리자는 all=true 로 전체)")
+@router.get("/webhooks", response_model=list[WebhookOut], summary="내 웹훅 (관리자·보안 담당자는 all=true 로 전체)")
 def list_webhooks(all: bool = Query(False), user: User = Depends(get_current_user),
                   session: Session = Depends(get_session)):
     stmt = select(Webhook).order_by(Webhook.id.desc())
-    if not (all and is_admin(user)):
+    if not (all and can_see_all(user)):
         stmt = stmt.where(Webhook.owner_id == user.id)
     return [_out(session, h, user) for h in session.scalars(stmt)]
 
@@ -148,7 +149,7 @@ def create_webhook(body: WebhookCreate, user: User = Depends(builders), session:
 
 @router.get("/webhooks/{webhook_id}", response_model=WebhookOut)
 def get_webhook(webhook_id: int, user: User = Depends(get_current_user), session: Session = Depends(get_session)):
-    return _out(session, _get(session, webhook_id, user), user)
+    return _out(session, _get(session, webhook_id, user, read=True), user)
 
 
 @router.patch("/webhooks/{webhook_id}", response_model=WebhookOut,
@@ -199,5 +200,5 @@ def test_webhook(webhook_id: int, body: WebhookTestRequest, user: User = Depends
 @router.get("/webhooks/{webhook_id}/events", response_model=list[WebhookEventOut], summary="수신 이력 (최신순)")
 def list_events(webhook_id: int, limit: int = Query(20, ge=1, le=200), user: User = Depends(get_current_user),
                 session: Session = Depends(get_session)):
-    h = _get(session, webhook_id, user)
+    h = _get(session, webhook_id, user, read=True)
     return [_event_out(e, h.owner_id == user.id) for e in h.events[:limit]]

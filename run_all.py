@@ -1,7 +1,6 @@
 r"""플랫폼의 모든 서비스를 한 번에 띄운다. Ctrl+C 로 모두 종료.
 
     .\.venv\Scripts\python.exe run_all.py                 (또는 run_all.cmd)
-    .\.venv\Scripts\python.exe run_all.py --no-streamlit  (예전 Streamlit 화면은 빼고)
     .\.venv\Scripts\python.exe run_all.py --restart       (또는 restart.cmd: 떠 있는 것을 끄고 다시 띄운다)
 
 - 이미 떠 있는 서비스(포트 사용 중)는 건너뛴다. --restart 를 주면 끄고 다시 띄운다.
@@ -28,10 +27,6 @@ SERVICES = [
     ("백엔드 + 포털", 8000, ROOT / "backend",
      [PY, "-m", "uvicorn", "app.main:app", "--host", HOST, "--port", "8000"],
      f"http://{HOST}:8000/app/"),
-    ("Streamlit 화면", 8501, ROOT / "frontend",
-     [PY, "-m", "streamlit", "run", "app.py", "--server.address", HOST, "--server.port", "8501",
-      "--server.headless", "true", "--browser.gatherUsageStats", "false"],
-     f"http://{HOST}:8501/"),
 ]
 
 
@@ -64,7 +59,7 @@ def stop_existing(services) -> None:
         if pid is None:
             continue
         owner = process_name(pid)
-        if owner not in ("python.exe", "pythonw.exe", "streamlit.exe"):
+        if owner not in ("python.exe", "pythonw.exe"):
             print(f"[그대로 둠] {port} 포트를 다른 프로그램({owner or pid})이 쓰고 있습니다. {name} 은(는) 띄우지 못합니다.")
             continue
         subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
@@ -77,9 +72,9 @@ def stop_existing(services) -> None:
 
 def main() -> None:
     sys.stdout.reconfigure(line_buffering=True)  # 파일로 받을 때도 안내가 서비스 로그와 순서대로 나오게
-    services =[s for s in SERVICES if not (s[1] == 8501 and "--no-streamlit" in sys.argv)]
+    services = SERVICES
     if not os.getenv("GPT_API"):
-        print("[주의] 환경 변수 GPT_API 가 없습니다. 화면은 뜨지만 에이전트 실행은 실패합니다.")
+        print("[주의] 환경 변수 GPT_API 가 없습니다. 포털은 뜨지만 에이전트 실행은 실패합니다.")
     if not (ROOT / "web" / "dist" / "index.html").exists():
         print("[주의] 포털이 빌드되어 있지 않습니다(web\\dist 없음). build_web.ps1 을 먼저 실행하세요.")
 

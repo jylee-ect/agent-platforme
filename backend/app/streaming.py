@@ -38,8 +38,10 @@ def stream_events(make_events: Callable[[Session], Iterator[dict]]) -> Streaming
         except Exception as e:
             yield _line({"type": "error", "status": 502, "detail": f"{type(e).__name__}: {str(e)[:300]}"})
         finally:
-            events.close()
-            session.close()
+            try:
+                events.close()  # 연결이 끊겨 중간에 끝날 때는 여기서 실행 엔진의 정리(GeneratorExit)가 돈다
+            finally:
+                session.close()  # 정리 중 오류가 나도 세션(DB 연결·잠금)은 반드시 놓는다
 
     return StreamingResponse(body(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

@@ -26,13 +26,15 @@ from .policy import mcp_fingerprint
 log = logging.getLogger("agent_platform")
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False, description="외부 연동용 API 키")
-user_header = APIKeyHeader(name="X-User", auto_error=False, description="(mock 모드) 사용자 아이디. 예: admin, user_a")
+user_header = APIKeyHeader(name="X-User", auto_error=False, description="(mock 모드) 사용자 아이디. 예: admin, security, user_a")
 
 # 거버넌스 테스트용 페르소나 (AUTH_MODE=mock 일 때 자동 생성)
 PERSONAS = [
     {"username": "admin", "display_name": "관리자", "role": "admin", "department": "플랫폼팀", "clearance": "confidential"},
     # 커넥터 등록 2인 승인 시험용 두 번째 관리자 (요청한 관리자는 자기 요청을 승인할 수 없음)
     {"username": "admin2", "display_name": "관리자2 (승인 담당)", "role": "admin", "department": "플랫폼팀", "clearance": "confidential"},
+    # 보안 담당자: 모든 에이전트·커넥터·도구·관리 화면을 조회·사용한다 (변경·승인은 관리자). 데이터 전체 열람은 데이터 플랫폼이 준다
+    {"username": "security", "display_name": "보안 담당자", "role": "security", "department": "정보보호팀", "clearance": "confidential"},
     {"username": "user_a", "display_name": "사용자 (부서A 제작자)", "role": "builder", "department": "부서A", "clearance": "internal"},
     {"username": "user_a2", "display_name": "같은 부서 사용자", "role": "user", "department": "부서A", "clearance": "internal"},
     {"username": "user_b", "display_name": "다른 부서 사용자", "role": "user", "department": "부서B", "clearance": "internal"},

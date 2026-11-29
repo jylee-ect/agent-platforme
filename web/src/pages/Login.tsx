@@ -4,9 +4,10 @@ import { useState } from "react";
 import { api, errorMessage, type Persona, type Role } from "../lib/api";
 import { ROLE_COLOR, ROLE_LABEL, useHealth, useSession } from "../lib/auth";
 
-const ROLE_ORDER: Role[] = ["admin", "builder", "user"];
+const ROLE_ORDER: Role[] = ["admin", "security", "builder", "user"];
 const ROLE_HELP: Record<Role, string> = {
   admin: "사용자·권한 관리, MCP 공개 승인, 연결 관리, MOCK 데이터 관리",
+  security: "모든 에이전트·커넥터·도구를 보고 쓸 수 있고 관리 화면도 봅니다 (바꾸기·승인은 관리자)",
   builder: "에이전트 만들기, MCP 공개 요청, 플레이그라운드 시험",
   user: "MCP 로 에이전트 사용, 내 연결 관리",
 };

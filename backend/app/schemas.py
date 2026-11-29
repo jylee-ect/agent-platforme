@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 Flag = Annotated[bool, BeforeValidator(bool)]  # DB 의 NULL 을 False 로 읽는다
-Role = Literal["admin", "builder", "user"]
+Role = Literal["admin", "security", "builder", "user"]
 Clearance = Literal["public", "internal", "confidential"]
 Visibility = Literal["private", "department", "public"]
 

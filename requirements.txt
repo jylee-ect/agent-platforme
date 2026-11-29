@@ -7,7 +7,6 @@ psycopg[binary]>=3.2
 pydantic>=2.7
 openai>=1.50
 httpx>=0.27
-streamlit>=1.40
 requests>=2.32
 mcp>=2.3
 # MOCK 데이터 플랫폼 (문서 포털 업로드, PDF·Word 본문 추출)

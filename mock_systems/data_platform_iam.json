@@ -11,6 +11,8 @@
                 "_시나리오": "부서B 인사 담당: 전 직원 인사 정보, 영업 상세 불가(집계만), 대외비 문서(부서B 한정 포함), 고객 정보(개인정보 포함 승인)"},
     "user_c":  {"name": "최씨", "employee_id": "E3001", "department": "부서C", "title": "사원", "clearance": "internal", "roles": [], "status": "suspended",
                 "_시나리오": "데이터 권한 정지 → 모든 데이터 403"},
+    "security": {"name": "보안 담당자", "employee_id": "E7001", "department": "정보보호팀", "title": "매니저", "clearance": "secret", "roles": ["security_officer"], "status": "active",
+                "_시나리오": "보안 담당자(security_officer): 인사·영업·문서·고객·범용 테이블 전체 열람 (점검용). 문서 올리기·삭제 권한은 아님"},
     "docs_admin": {"name": "문서 관리자", "employee_id": "E8001", "department": "경영지원팀", "title": "매니저", "clearance": "confidential", "roles": ["doc_admin"], "status": "active",
                 "_시나리오": "데이터 플랫폼 포털 전용 (에이전트 플랫폼 계정 없음). 회사 공용 컬렉션(회사 표준·사내 공유)에 올리기, 모든 업로드 문서 삭제"}
   },

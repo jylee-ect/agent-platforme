@@ -1,8 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, type Health, type Me } from "./api";
 
-export const ROLE_LABEL: Record<string, string> = { admin: "관리자", builder: "제작자", user: "사용자" };
-export const ROLE_COLOR: Record<string, string> = { admin: "red", builder: "blue", user: "default" };
+export const ROLE_LABEL: Record<string, string> = { admin: "관리자", security: "보안 담당자", builder: "제작자", user: "사용자" };
+export const ROLE_COLOR: Record<string, string> = { admin: "red", security: "purple", builder: "blue", user: "default" };
+// 남의 것까지 전부 볼 수 있는 역할. 보안 담당자는 보기만 하고, 바꾸는 것은 관리자만 한다 (서버가 최종 판단)
+export const seesAll = (role: string) => role === "admin" || role === "security";
 
 export function useHealth() {
   return useQuery({ queryKey: ["health"], queryFn: () => api.get<Health>("/health"), staleTime: Infinity });

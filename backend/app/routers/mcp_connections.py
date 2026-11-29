@@ -1,6 +1,6 @@
 """MCP 연결 관리: AI 클라이언트(Claude 등)가 OAuth 로 연결한 목록을 보고 개별로 끊는다.
 
-연결 1건 = 한 번의 로그인에서 나온 토큰 묶음(family). 본인은 자기 연결을, 관리자는 모든 사용자의 연결을 본다.
+연결 1건 = 한 번의 로그인에서 나온 토큰 묶음(family). 본인은 자기 연결을, 관리자·보안 담당자는 모든 사용자의 연결을 본다 (남의 연결을 끊는 것은 관리자만).
 포털 플레이그라운드가 쓰는 내부 토큰(10분짜리)은 연결로 보지 않는다.
 """
 import time
@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from .. import audit
 from ..db import OAuthClient, OAuthGrant, User, get_session
 from ..mcp_oauth import PLAYGROUND_CLIENT
-from ..policy import is_admin
+from ..policy import can_see_all, is_admin
 from ..schemas import McpConnectionOut
 from ..security import get_current_user
 
@@ -25,13 +25,13 @@ def _dt(epoch: float | None) -> datetime | None:
 
 
 @router.get("/mcp-connections", response_model=list[McpConnectionOut],
-            summary="내 MCP 연결 (관리자는 all=true 로 전체). 최근 연결 순")
+            summary="내 MCP 연결 (관리자·보안 담당자는 all=true 로 전체). 최근 연결 순")
 def list_connections(all: bool = Query(False), user: User = Depends(get_current_user),
                      session: Session = Depends(get_session)):
     # 갱신 토큰이 살아 있는 묶음 = 다시 로그인하지 않고 계속 쓸 수 있는 연결
     stmt = select(OAuthGrant).where(OAuthGrant.kind == "refresh", OAuthGrant.expires_at >= time.time(),
                                     OAuthGrant.client_id != PLAYGROUND_CLIENT, OAuthGrant.family_id.is_not(None))
-    if not (all and is_admin(user)):
+    if not (all and can_see_all(user)):
         stmt = stmt.where(OAuthGrant.user_id == user.id)
     families: dict[str, OAuthGrant] = {}
     for row in session.scalars(stmt.order_by(OAuthGrant.id)):

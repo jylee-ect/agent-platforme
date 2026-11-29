@@ -19,7 +19,7 @@ from ..governance_store import (
     tokens_used_today,
     user_overrides,
 )
-from ..policy import can_view_agent, tool_denial_reason
+from ..policy import SEE_ALL_ROLES, can_view_agent, is_security, tool_denial_reason
 from ..schemas import (
     AuditLogOut,
     SettingsOut,
@@ -39,17 +39,18 @@ from .common import get_or_404
 
 router = APIRouter(tags=["governance"])
 admin_only = require_roles("admin")
+viewers = require_roles(*SEE_ALL_ROLES)  # 조회는 보안 담당자도, 변경은 관리자만
 
 
 # ---------- 감사 로그 · 사용량 ----------
 
-@router.get("/audit-logs", response_model=list[AuditLogOut], summary="감사 로그 조회 (최신순)")
+@router.get("/audit-logs", response_model=list[AuditLogOut], summary="감사 로그 조회 (최신순). 관리자·보안 담당자")
 def list_audit_logs(
     user_id: int | None = None,
     action: str | None = Query(None, description="예: chat, orchestrate, connector.call, tool.blocked"),
     outcome: str | None = Query(None, description="success | denied | error"),
     limit: int = Query(100, ge=1, le=1000),
-    _: User = Depends(admin_only),
+    _: User = Depends(viewers),
     session: Session = Depends(get_session),
 ):
     stmt = select(AuditLog).order_by(AuditLog.id.desc()).limit(limit)
@@ -64,7 +65,7 @@ def list_audit_logs(
 
 @router.get("/usage", response_model=list[UsageOut], summary="사용자별 채팅 요청 수·토큰 사용량")
 def usage(days: int = Query(1, ge=1, le=90, description="최근 N일 (1 = 오늘)"),
-          _: User = Depends(admin_only), session: Session = Depends(get_session)):
+          _: User = Depends(viewers), session: Session = Depends(get_session)):
     since = today_start_utc() - timedelta(days=days - 1)
     rows = session.execute(
         select(AuditLog.user_id, AuditLog.action, func.count(), func.coalesce(func.sum(AuditLog.tokens), 0))
@@ -95,7 +96,7 @@ def _policy_out(p) -> ToolPolicyOut:
 
 
 @router.get("/tool-policies", response_model=list[ToolPolicyOut], summary="도구별 사용 권한")
-def list_tool_policies(_: User = Depends(admin_only), session: Session = Depends(get_session)):
+def list_tool_policies(_: User = Depends(viewers), session: Session = Depends(get_session)):
     return [_policy_out(p) for p in load_tool_policies(session).values()]
 
 
@@ -118,7 +119,7 @@ def update_tool_policy(name: str, body: ToolPolicyUpdate, admin: User = Depends(
 # ---------- 플랫폼 설정 ----------
 
 @router.get("/settings", response_model=SettingsOut)
-def get_settings(_: User = Depends(admin_only), session: Session = Depends(get_session)):
+def get_settings(_: User = Depends(viewers), session: Session = Depends(get_session)):
     return SettingsOut(daily_token_limit=default_token_limit(session))
 
 
@@ -142,12 +143,12 @@ def _access_via(user: User, agent: Agent) -> str:
         return "개인 공유"
     if agent.visibility == "department":
         return "부서 공개"
-    return "관리자 권한"
+    return "보안 담당자 권한" if is_security(user) else "관리자 권한"
 
 
 @router.get("/users/{user_id}/permissions", response_model=UserPermissions,
             summary="사용자 1명에게 실제 적용되는 도구 권한·토큰 한도·볼 수 있는 에이전트")
-def user_permissions(user_id: int, _: User = Depends(admin_only), session: Session = Depends(get_session)):
+def user_permissions(user_id: int, _: User = Depends(viewers), session: Session = Depends(get_session)):
     target = get_or_404(session, User, user_id)
     policies = load_tool_policies(session)
     overrides = user_overrides(session, target.id)
@@ -193,7 +194,7 @@ def _local_date(dt: datetime) -> str:
 
 
 @router.get("/dashboard", summary="관리자 대시보드 집계 (최근 N일, 서버 현지 날짜 기준)")
-def dashboard(days: int = Query(14, ge=1, le=90), _: User = Depends(admin_only), session: Session = Depends(get_session)):
+def dashboard(days: int = Query(14, ge=1, le=90), _: User = Depends(viewers), session: Session = Depends(get_session)):
     start = today_start_utc() - timedelta(days=days - 1)
     today = datetime.now().astimezone().date()
     dates = [(today - timedelta(days=i)).isoformat() for i in range(days - 1, -1, -1)]

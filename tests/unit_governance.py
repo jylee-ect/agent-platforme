@@ -10,8 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
 from app.guardrails import mask_pii  # noqa: E402
 from app.policy import (  # noqa: E402
-    ToolPolicyView, can_attach_tool, can_create_agent, can_edit_agent, can_use_tool,
-    can_view_agent, tool_denial_reason,
+    ToolPolicyView, can_attach_tool, can_create_agent, can_edit_agent, can_see_all, can_use_agent_via_mcp, can_use_tool,
+    can_view_agent, is_admin, tool_denial_reason,
 )
 from app.tools import REGISTRY  # noqa: E402
 from app.tools.builtin import check_public_url  # noqa: E402
@@ -71,6 +71,25 @@ check(not can_use_tool(other_dept, dept_a_with), "사용 중지는 개인 허용
 # --- 에이전트 개인 공유 ---
 shared = NS(owner_id=builder.id, owner=builder, visibility="private", shared_users=["u_b"])
 check(can_view_agent(other_dept, shared) and not can_view_agent(same_dept, shared), "개인 공유: 지정한 사람만 (private 이어도)")
+
+# --- 보안 담당자: 모든 에이전트·도구에 접근(조회·사용), 변경은 불가 ---
+security = NS(id=6, username="u_sec", role="security", clearance="confidential", department="정보보호팀")
+private_agent = NS(owner_id=builder.id, owner=builder, visibility="private", shared_users=[], tools=[], doc_collections=[],
+                   mcp_status=None, mcp_approved_hash=None)
+check(can_view_agent(security, private_agent) and not can_view_agent(other_dept, private_agent),
+      "보안 담당자: 남의 비공개 에이전트도 볼 수 있음")
+check(not can_edit_agent(security, private_agent) and not can_create_agent(security) and not can_attach_tool(security, everyone),
+      "보안 담당자: 에이전트 수정·생성·도구 부착은 불가 (변경은 소유자·관리자)")
+check(can_use_tool(security, admin_only) and can_use_tool(security, dept_a),
+      "보안 담당자: 역할·부서 제한이 걸린 도구도 사용 가능")
+check(not can_use_tool(security, pol(enabled=False))
+      and not can_use_tool(security, ToolPolicyView(name="t", risk="medium", allowed_roles=None, allowed_departments=None,
+                                                    enabled=True, user_deny={security.id})),
+      "보안 담당자: 사용 중지된 도구와 개인별 차단은 그대로 적용")
+check(can_see_all(security) and can_see_all(admin) and not can_see_all(builder) and not is_admin(security),
+      "전체 조회 역할: 관리자·보안 담당자 (보안 담당자는 관리자가 아님)")
+check(can_use_agent_via_mcp(security, private_agent, preview=True) and not can_use_agent_via_mcp(security, private_agent),
+      "보안 담당자: 승인 전 에이전트는 플레이그라운드에서만 시험, 외부 MCP 는 승인된 것만")
 
 # --- 스케줄 다음 실행 시각 ---
 from datetime import datetime, timedelta, timezone  # noqa: E402

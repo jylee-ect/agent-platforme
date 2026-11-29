@@ -14,6 +14,7 @@
                 department = 그 컬럼 값이 내 부서인 행만 / owner = 그 컬럼 값이 내 아이디·사번·이름인 행만
   columns     : {컬럼: "mask" | "hide"}   (없으면 그대로 보임. mask = 글자는 첫 글자만, 숫자는 빈 값)
   full_access : {"users": [], "departments": [], "roles": []}  — 행 필터·컬럼 제한 없이 전부 보는 사람 (테이블 조회도 허용)
+IAM 역할 security_officer(보안 담당자)는 테이블마다 넣지 않아도 모든 테이블을 전체 열람한다 (FULL_ACCESS_ROLE).
 """
 import csv
 import io
@@ -40,6 +41,7 @@ QUERY_SECONDS = 3.0
 MAX_CELL_CHARS = 2000
 NUMBER_RE = re.compile(r"^-?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$")
 SCOPE_KEYS = ("users", "departments", "roles")
+FULL_ACCESS_ROLE = "security_officer"  # 이 IAM 역할은 모든 서비스·테이블을 제한 없이 본다 (보안 점검용)
 FIRST_SEED = ("voc_tickets", "site_equipment", "contracts")  # 기본 테이블을 이름별로 기록하기 전(값 '1')에 만들어진 저장소용
 
 _lock = threading.Lock()
@@ -147,7 +149,7 @@ def _in_scope(scope: dict, username: str, info: dict) -> bool:
 def view_for(meta: dict, username: str, info: dict) -> dict | None:
     """이 사용자가 이 테이블에서 보는 범위. 조회할 수 없으면 None."""
     p = meta["policy"]
-    full = _in_scope(p["full_access"], username, info)
+    full = _in_scope(p["full_access"], username, info) or FULL_ACCESS_ROLE in (info.get("roles") or [])
     if not full and p["access"] == "restricted" and not _in_scope(p["allow"], username, info):
         return None
     rf = p["row_filter"]

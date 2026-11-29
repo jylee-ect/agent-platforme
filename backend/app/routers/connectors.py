@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from .. import audit, connectors
 from ..db import Connector, ToolPolicy, User, get_session, utcnow
 from ..governance_store import set_setting
-from ..policy import is_admin
+from ..policy import can_see_all, is_admin
 from ..scheduler import as_utc
 from ..schemas import (AllowedHosts, ConnectorCreate, ConnectorDecision, ConnectorOut, ConnectorTool, ConnectorUpdate,
                        ToolReviewRequest)
@@ -26,6 +26,7 @@ from .common import get_or_404
 router = APIRouter(prefix="/connectors", tags=["connectors"])
 admin_only = require_roles("admin")
 requesters = require_roles("admin", "builder")  # 등록 요청은 제작자도 가능 (승인은 관리자)
+viewers = require_roles("admin", "security", "builder")  # 조회: 보안 담당자는 전체를 보기만 한다
 
 # 이 값이 바뀌면 외부 시스템에서 기능 목록을 다시 읽고, 승인된 커넥터면 다시 승인을 받는다
 CONNECTION_FIELDS = {"type", "url", "base_url", "auth_header", "auth_prefix", "secret_env", "allow_write",
@@ -60,9 +61,9 @@ def _out(c: Connector) -> ConnectorOut:
 
 
 def _get_visible(session: Session, connector_id: int, user: User) -> Connector:
-    """관리자는 전부, 제작자는 자기가 요청한 커넥터만."""
+    """관리자·보안 담당자는 전부, 제작자는 자기가 요청한 커넥터만."""
     c = session.get(Connector, connector_id)
-    if c is None or not (is_admin(user) or c.created_by == user.username):
+    if c is None or not (can_see_all(user) or c.created_by == user.username):
         raise HTTPException(404, f"Connector {connector_id} 를 찾을 수 없습니다")
     return c
 
@@ -70,7 +71,7 @@ def _get_visible(session: Session, connector_id: int, user: User) -> Connector:
 # ---------- 허용 주소 목록 ----------
 
 @router.get("/allowed-hosts", response_model=AllowedHosts, summary="커넥터가 연결할 수 있는 호스트 목록")
-def get_allowed_hosts(_: User = Depends(requesters), session: Session = Depends(get_session)):
+def get_allowed_hosts(_: User = Depends(viewers), session: Session = Depends(get_session)):
     return {"hosts": connectors.allowed_hosts(session)}
 
 
@@ -87,10 +88,10 @@ def set_allowed_hosts(body: AllowedHosts, admin: User = Depends(admin_only), ses
 
 # ---------- 등록 요청 · 승인 ----------
 
-@router.get("", response_model=list[ConnectorOut], summary="커넥터 목록 (관리자: 전체, 제작자: 내 요청)")
-def list_connectors(user: User = Depends(requesters), session: Session = Depends(get_session)):
+@router.get("", response_model=list[ConnectorOut], summary="커넥터 목록 (관리자·보안 담당자: 전체, 제작자: 내 요청)")
+def list_connectors(user: User = Depends(viewers), session: Session = Depends(get_session)):
     stmt = select(Connector).order_by(Connector.id)
-    if not is_admin(user):
+    if not can_see_all(user):
         stmt = stmt.where(Connector.created_by == user.username)
     return [_out(c) for c in session.scalars(stmt)]
 
@@ -169,7 +170,7 @@ def review_tools(connector_id: int, body: ToolReviewRequest, admin: User = Depen
 # ---------- 조회 · 수정 ----------
 
 @router.get("/{connector_id}", response_model=ConnectorOut)
-def get_connector(connector_id: int, user: User = Depends(requesters), session: Session = Depends(get_session)):
+def get_connector(connector_id: int, user: User = Depends(viewers), session: Session = Depends(get_session)):
     return _out(_get_visible(session, connector_id, user))
 
 

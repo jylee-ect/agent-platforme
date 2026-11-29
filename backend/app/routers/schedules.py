@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from .. import audit
 from ..db import Agent, Schedule, User, get_session, utcnow
-from ..policy import can_view_agent, is_admin
+from ..policy import can_see_all, can_view_agent, is_admin
 from ..scheduler import as_utc, compute_next_run, describe, run_schedule
 from ..schemas import ScheduleCreate, ScheduleOut, ScheduleRunOut, ScheduleUpdate
 from ..security import get_current_user
@@ -48,17 +48,18 @@ def _validate(session: Session, owner: User, s: Schedule) -> None:
             raise HTTPException(404, f"Agent {s.agent_id} 를 찾을 수 없습니다")
 
 
-def _get(session: Session, schedule_id: int, user: User, owner_only: bool = False) -> Schedule:
+def _get(session: Session, schedule_id: int, user: User, owner_only: bool = False, read: bool = False) -> Schedule:
+    """read=True(조회)는 보안 담당자도 남의 것을 볼 수 있다. 수정·삭제는 소유자와 관리자만."""
     s = session.get(Schedule, schedule_id)
-    if s is None or not (s.owner_id == user.id or (is_admin(user) and not owner_only)):
+    if s is None or not (s.owner_id == user.id or (is_admin(user) and not owner_only) or (read and can_see_all(user))):
         raise HTTPException(404, f"Schedule {schedule_id} 를 찾을 수 없습니다")
     return s
 
 
-@router.get("/schedules", response_model=list[ScheduleOut], summary="내 스케줄 (관리자는 all=true 로 전체)")
+@router.get("/schedules", response_model=list[ScheduleOut], summary="내 스케줄 (관리자·보안 담당자는 all=true 로 전체)")
 def list_schedules(all: bool = Query(False), user: User = Depends(get_current_user), session: Session = Depends(get_session)):
     stmt = select(Schedule).order_by(Schedule.id.desc())
-    if not (all and is_admin(user)):
+    if not (all and can_see_all(user)):
         stmt = stmt.where(Schedule.owner_id == user.id)
     return [_out(session, s, user) for s in session.scalars(stmt)]
 
@@ -113,7 +114,7 @@ def run_now(schedule_id: int, user: User = Depends(get_current_user), session: S
 @router.get("/schedules/{schedule_id}/runs", response_model=list[ScheduleRunOut])
 def list_runs(schedule_id: int, limit: int = Query(20, ge=1, le=200), user: User = Depends(get_current_user),
               session: Session = Depends(get_session)):
-    s = _get(session, schedule_id, user)
+    s = _get(session, schedule_id, user, read=True)
     return [_run_out(r, s.owner_id == user.id) for r in s.runs[:limit]]
 
 

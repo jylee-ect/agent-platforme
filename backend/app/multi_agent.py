@@ -310,8 +310,13 @@ def orchestrate_events(session: Session, user: User, message: str, *, orchestrat
             answer = f"(오케스트레이터 판단 {ORCH_MAX_ROUNDS}회를 넘어 중단했습니다. 아래 협업 과정의 에이전트 결과를 확인하세요)"
     except GeneratorExit:
         session.rollback()
-        save_trace("error", "응답을 받던 연결이 끊어져 중단됨")
-        session.commit()
+        # 중단해도 그때까지 쓴 토큰은 일일 한도·사용량에 잡히게 기록한다 (위임받은 에이전트 몫은 각자의 chat 기록에 이미 있음)
+        try:
+            orch.tokens = (orch.tokens or 0) + usage["orchestrator_tokens"] + usage["agent_tokens"]
+            save_trace("error", "응답을 받던 연결이 끊어져 중단됨")
+            log("error", error="응답을 받던 연결이 끊어져 중단됨")
+        except Exception:  # 기록에 실패해도 세션이 트랜잭션(잠금)을 쥔 채 남지 않게 한다
+            session.rollback()
         raise
     except Exception as e:
         # 대화 이력은 바꾸지 않는다 (짝이 맞지 않는 도구 호출이 남으면 이어서 묻기가 깨짐). 쓴 토큰은 기록한다

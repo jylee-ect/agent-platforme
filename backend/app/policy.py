@@ -5,8 +5,10 @@ from dataclasses import dataclass, field
 
 from .db import Agent, Conversation, User
 
-ROLES = ("admin", "builder", "user")
-ROLE_LABELS = {"admin": "관리자", "builder": "제작자", "user": "사용자"}
+ROLES = ("admin", "security", "builder", "user")
+ROLE_LABELS = {"admin": "관리자", "security": "보안 담당자", "builder": "제작자", "user": "사용자"}
+# 전체를 조회할 수 있는 역할. 관리자는 조회 + 변경, 보안 담당자는 조회만 한다 (변경·승인은 관리자)
+SEE_ALL_ROLES = ("admin", "security")
 VISIBILITIES = ("private", "department", "public")
 
 # 데이터·문서 열람 권한은 이 플랫폼이 판단하지 않는다 (데이터 플랫폼이 서명 신원으로 판단)
@@ -30,12 +32,22 @@ def is_admin(user: User) -> bool:
     return user.role == "admin"
 
 
+def is_security(user: User) -> bool:
+    """보안 담당자: 모든 에이전트·커넥터·도구·관리 화면에 접근한다 (점검 목적). 설정 변경·승인·남의 것 수정은 하지 못한다."""
+    return user.role == "security"
+
+
+def can_see_all(user: User) -> bool:
+    """남의 것까지 전부 조회할 수 있는가 (관리자·보안 담당자). 변경 권한은 is_admin 으로 따로 본다."""
+    return user.role in SEE_ALL_ROLES
+
+
 def can_create_agent(user: User) -> bool:
     return user.role in ("admin", "builder")
 
 
 def can_view_agent(user: User, agent: Agent) -> bool:
-    if is_admin(user) or agent.owner_id == user.id:
+    if can_see_all(user) or agent.owner_id == user.id:
         return True
     visibility = agent.visibility or "private"
     if visibility == "public" or user.username in (agent.shared_users or []):
@@ -53,13 +65,14 @@ def tool_denial_reason(user: User, policy: ToolPolicyView) -> str | None:
     """요청자가 이 도구를 실행할 수 없는 이유. 실행 가능하면 None.
 
     관리자도 예외 없이 같은 규칙을 적용한다 (부서 데이터는 그 부서만. 관리자는 정책을 바꿀 수는 있다).
-    우선순위: 사용 중지 > 개인별 차단 > 개인별 허용 > 역할·부서 규칙
+    보안 담당자는 역할·부서 규칙을 적용받지 않는다 (모든 도구·커넥터 사용). 사용 중지와 개인별 차단은 보안 담당자에게도 적용된다.
+    우선순위: 사용 중지 > 개인별 차단 > 개인별 허용 > 보안 담당자 > 역할·부서 규칙
     """
     if not policy.enabled:
         return "관리자가 사용을 중지한 도구"
     if user.id in policy.user_deny:
         return "개인별 차단"
-    if user.id in policy.user_allow:
+    if user.id in policy.user_allow or is_security(user):
         return None
     if policy.allowed_roles and user.role not in policy.allowed_roles:
         return "허용 역할: " + ", ".join(ROLE_LABELS.get(r, r) for r in policy.allowed_roles)
@@ -101,13 +114,14 @@ def mcp_published(agent: Agent) -> bool:
 def can_use_agent_via_mcp(user: User, agent: Agent, preview: bool = False) -> bool:
     """MCP 로 이 에이전트를 쓸 수 있는가: 볼 수 있고 + MCP 공개가 승인된 에이전트.
 
-    preview(포털 플레이그라운드): 승인 전이라도 만든 사람과 관리자는 시험할 수 있다 (포털 안에서만 도는 호출).
+    preview(포털 플레이그라운드): 승인 전이라도 만든 사람·관리자·보안 담당자는 시험할 수 있다 (포털 안에서만 도는 호출).
+    외부 AI 클라이언트로 나가는 것은 누구에게든 승인된 에이전트뿐이다.
     """
     if not can_view_agent(user, agent):
         return False
-    return mcp_published(agent) or (preview and can_edit_agent(user, agent))
+    return mcp_published(agent) or (preview and (can_edit_agent(user, agent) or is_security(user)))
 
 
 def can_access_conversation(user: User, conversation: Conversation) -> bool:
-    # 대화 내용은 본인만 본다. 관리자도 본문 대신 감사 로그(메타데이터)로만 확인한다
+    # 대화 내용은 본인만 본다. 관리자·보안 담당자도 본문 대신 감사 로그(메타데이터)로만 확인한다
     return conversation.user_id == user.id

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Descriptions, Empty, Popconfirm, Switch, Table, Typography } from "antd";
 import { useState } from "react";
 import { api, errorMessage, type McpConnection, type Me } from "../lib/api";
-import { useHealth } from "../lib/auth";
+import { seesAll, useHealth } from "../lib/auth";
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("ko-KR") : "-");
 
@@ -12,6 +12,7 @@ export function ConnectionsPage({ me }: { me: Me }) {
   const client = useQueryClient();
   const health = useHealth();
   const isAdmin = me.role === "admin";
+  const viewer = seesAll(me.role); // 보안 담당자도 모든 연결을 본다 (남의 연결을 끊는 것은 관리자만)
   const [all, setAll] = useState(false);
   const list = useQuery({
     queryKey: ["mcp-connections", { all }],
@@ -50,7 +51,7 @@ export function ConnectionsPage({ me }: { me: Me }) {
           description="외부에서 접속되는 주소에서는 '사용자를 골라 들어가는 로그인'을 막아 두었기 때문입니다. 지금은 플레이그라운드로 시험하세요. 플레이그라운드 호출은 연결로 세지 않습니다."
         />
       )}
-      {isAdmin && (
+      {viewer && (
         <div style={{ marginBottom: 8 }}>
           모든 사용자의 연결 보기 <Switch checked={all} onChange={setAll} size="small" />
         </div>
@@ -78,7 +79,8 @@ export function ConnectionsPage({ me }: { me: Me }) {
           {
             title: "",
             width: 90,
-            render: (_, c) => (
+            render: (_, c) =>
+              (isAdmin || c.user_id === me.id) && (
               <Popconfirm title="이 연결을 끊을까요?" description="이 클라이언트의 토큰이 바로 무효가 됩니다." onConfirm={() => cut.mutate(c.id)}>
                 <Button size="small" danger>
                   끊기

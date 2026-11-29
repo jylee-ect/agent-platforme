@@ -7,6 +7,7 @@ r"""포털(React) 화면 E2E: 실제 브라우저로 로그인 → 에이전트 
 브라우저는 PC 에 설치된 Edge 를 쓴다 (따로 내려받지 않음). 대화형 플레이그라운드는 실제 GPT 를 1회 부른다.
 빌드본(:8000/app/)을 대상으로 한다 — 응답 헤더(CSP)는 빌드본에만 붙기 때문이다.
 """
+import re
 import sys
 
 import requests
@@ -41,7 +42,8 @@ def pick_tool(page: Page, name: str) -> None:
 
 
 def menu(page: Page, label: str) -> None:
-    page.get_by_role("menuitem", name=label).click()
+    # 메뉴 이름 앞에 아이콘 이름이 붙는다. '에이전트'가 '에이전트 채팅'·'멀티 에이전트'와 헷갈리지 않게 이름 전체를 맞춘다
+    page.get_by_role("menuitem", name=re.compile(rf"^(\S+ )?{re.escape(label)}( \d+)?$")).click()
 
 
 def row(page: Page, text: str):
@@ -173,7 +175,7 @@ with sync_playwright() as p:
         rule.locator(".ant-select").nth(1).click()
         page.locator(".ant-select-item-option", has_text="담당_부서").last.click()
         page.get_by_test_id("policy-save").click()
-        expect(page.get_by_text("저장했습니다")).to_be_visible()
+        expect(page.get_by_text("다음 조회부터 바로 적용됩니다")).to_be_visible()  # 앞 단계의 다른 "저장했습니다" 알림과 구분
         page.get_by_role("tab", name="조회 시험").click()
         page.get_by_test_id("query-user").click()
         page.locator(".ant-select-item-option", has_text="user_b").click()

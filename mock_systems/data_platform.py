@@ -14,6 +14,7 @@ r"""MOCK 데이터 플랫폼: 데이터 접근 권한을 '데이터 쪽'에서 �
                                                        데이터는 화면(포털 '데이터 플랫폼 (MOCK)')이나 CSV 로 넣는다 (저장·권한 적용은 dp_tables)
 
 공통: 서명 토큰 없음·위조·만료 401 / 데이터 플랫폼 미등록·권한 정지 403 / 모든 판단은 GET /audit/decisions 에 남음
+      IAM 역할 security_officer(보안 담당자)는 다섯 서비스 모두 전체 열람 (점검용. 올리기·삭제 권한은 아님)
 
 시험 콘솔 (/console/*, MOCK 전용 — 실제 데이터 플랫폼에는 없는 기능): 에이전트 플랫폼 화면의 '데이터 플랫폼 (MOCK)'
 메뉴가 쓴다. 아무 사용자로 서비스를 호출해 보기(서명은 이 서버가 직접), 권한(IAM) 편집·초기화, 원본 데이터 보기.
@@ -44,7 +45,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 
 from dp_docstore import ALLOWED_EXT, STORE_DIR, DocStore
-from dp_tables import QueryDenied, TableError, TableStore
+from dp_tables import FULL_ACCESS_ROLE, QueryDenied, TableError, TableStore
 
 PORT = int(os.getenv("MOCK_DP_PORT", "9203"))
 SECRET = os.getenv("MOCK_DP_IDENTITY_SECRET", "mock-identity-secret")
@@ -104,6 +105,11 @@ class Caller:
     @property
     def roles(self) -> set:
         return set(self.info.get("roles") or [])
+
+    @property
+    def full_access(self) -> bool:
+        """보안 담당자(IAM 역할 security_officer): 모든 서비스에서 행·열·등급 제한 없이 전체 열람."""
+        return FULL_ACCESS_ROLE in self.roles
 
     def allow(self, policy: str, reason: str, decision: str = "allow", **extra) -> dict:
         record(self.service, self.endpoint, self.username, decision, policy, reason, self.claims, **extra)
@@ -174,6 +180,8 @@ def hr_fields(c: Caller, emp: dict) -> tuple[list[str], str]:
         return ALL_FIELDS, "HR-1 본인 정보"
     if "hr_officer" in c.roles:
         return ALL_FIELDS, "HR-2 인사 담당"
+    if c.full_access:
+        return ALL_FIELDS, "HR-5 보안 담당 (전체 열람)"
     if c.info.get("title") == "팀장" and emp["department"] == c.info.get("department"):
         return CONTACT_FIELDS, "HR-3 같은 부서 팀장 (연락처까지)"
     return DIRECTORY_FIELDS, "HR-4 사내 주소록 (기본 항목만)"
@@ -219,8 +227,8 @@ def get_employee(employee_id: str, c: Caller = Depends(hr_caller)):
 @hr.get("/my-access", operation_id="my_hr_access", summary="내가 인사정보에서 볼 수 있는 범위를 확인한다")
 def my_hr_access(c: Caller = Depends(hr_caller)):
     scope = ["본인 정보: 전체 항목"]
-    if "hr_officer" in c.roles:
-        scope.append("전 직원: 전체 항목 (인사 담당)")
+    if "hr_officer" in c.roles or c.full_access:
+        scope.append("전 직원: 전체 항목 (" + ("인사 담당" if "hr_officer" in c.roles else "보안 담당") + ")")
     elif c.info.get("title") == "팀장":
         scope.append(f"{c.info['department']} 직원: 연락처까지 (급여·평가 제외)")
     scope.append("그 외 직원: 이름·부서·직책·내선번호")
@@ -248,6 +256,8 @@ sales_caller = caller("sales")
 def sales_scope(c: Caller) -> tuple[str, str] | None:
     if c.roles & {"finance", "executive"}:
         return "all", "SALES-3 전사 (재무·경영진)"
+    if c.full_access:
+        return "all", "SALES-5 전사 (보안 담당)"
     if "sales_manager" in c.roles:
         return "department", f"SALES-1 부서 전체 ({c.info.get('department')})"
     if "sales_staff" in c.roles:
@@ -301,6 +311,8 @@ docs_caller = caller("documents")
 
 
 def doc_check(info: dict, doc: dict) -> tuple[bool, str, str]:
+    if FULL_ACCESS_ROLE in (info.get("roles") or []):
+        return True, "DOC-3 보안 담당", "전체 열람 (등급·부서 한정 없음)"
     clearance = info.get("clearance", "public")
     if LEVELS[clearance] < LEVELS.get(doc["classification"], LEVELS["secret"]):
         return False, "DOC-1 보안 등급", (f"문서 등급 '{LEVEL_LABELS.get(doc['classification'], doc['classification'])}'이 "
@@ -387,7 +399,8 @@ def read_document(doc_id: str, c: Caller = Depends(docs_caller)):
 def my_document_access(c: Caller = Depends(docs_caller)):
     clearance = c.info.get("clearance", "public")
     return {"user": c.username, "clearance": LEVEL_LABELS[clearance], "department": c.info.get("department"),
-            "rule": "문서 등급이 내 열람 등급 이하이고, 부서 한정 문서는 내 부서가 포함되어야 열람 가능",
+            "rule": ("보안 담당: 등급·부서 한정 없이 모든 문서 열람 (DOC-3)" if c.full_access else
+                     "문서 등급이 내 열람 등급 이하이고, 부서 한정 문서는 내 부서가 포함되어야 열람 가능"),
             "can_upload": [col["id"] for col in STORE.collections.values() if can_upload(c.info, col)[0]],
             "_access": c.allow("DOC-0", "권한 범위 조회")}
 
@@ -410,6 +423,8 @@ customers_caller = caller("customers")
 
 
 def customer_grant(c: Caller) -> dict:
+    if c.full_access:  # 승인 신청 없이, 개인정보까지 (CUS-4). 한 번에 5건 제한(CUS-3)은 똑같이 적용
+        return {"purpose": "보안 점검 (CUS-4 보안 담당)", "expires": "기한 없음", "pii": True}
     grants = [g for g in c.grants if g["dataset"] == "customers"]
     if not grants:
         c.deny("CUS-1 접근 승인", "고객 정보 접근 승인이 없습니다. 데이터 포털에서 사용 목적을 적어 신청하세요")
@@ -465,6 +480,7 @@ def get_customer(customer_id: str, c: Caller = Depends(customers_caller)):
 def my_customer_access(c: Caller = Depends(customers_caller)):
     grants = [g for g in c.grants if g["dataset"] == "customers"]
     return {"user": c.username,
+            "full_access": "보안 담당: 승인 없이 개인정보까지 조회 (CUS-4), 한 번에 최대 5건" if c.full_access else None,
             "grants": [{**g, "valid": date.fromisoformat(g["expires"]) >= date.today()} for g in grants] or "없음",
             "rule": "유효한 승인이 있어야 조회 가능, 개인정보(pii) 승인이 없으면 이름·연락처 마스킹, 한 번에 최대 5건",
             "_access": c.allow("CUS-0", "권한 범위 조회")}

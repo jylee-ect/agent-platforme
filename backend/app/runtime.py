@@ -312,8 +312,17 @@ def agent_events(session: Session, conversation: Conversation, user: User, user_
         yield {"type": "done", **finish(f"(최대 실행 단계 {MAX_AGENT_STEPS}회를 초과해 중단했습니다)")}
     except GeneratorExit:  # 스트리밍 중 연결이 끊김 → 추적에만 남긴다 (이미 실행한 도구 결과는 대화에 저장됨)
         session.rollback()
-        save_trace("error", "응답을 받던 연결이 끊어져 중단됨")
-        session.commit()
+        try:
+            save_trace("error", "응답을 받던 연결이 끊어져 중단됨")
+            # 중단해도 그때까지 쓴 토큰은 일일 한도·사용량에 잡히게 감사 기록을 남긴다 (끝나지 않은 모델 호출의 토큰은 알 수 없어 빠진다)
+            audit.record(
+                session, user, "chat", target_type="conversation", target_id=conversation.id, outcome="error",
+                tokens=usage["prompt_tokens"] + usage["completion_tokens"],
+                detail={"agent_id": agent.id, "model": agent.model, "run_id": trace.id,
+                        "tools_called": [s["tool"] for s in steps], "error": "응답을 받던 연결이 끊어져 중단됨"},
+            )
+        except Exception:  # 기록에 실패해도 세션이 트랜잭션(잠금)을 쥔 채 남지 않게 한다
+            session.rollback()
         raise
     except Exception as e:
         session.rollback()

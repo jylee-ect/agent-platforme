@@ -12,7 +12,7 @@ export function AgentsPage({ me }: { me: Me }) {
   const client = useQueryClient();
   const [mine, setMine] = useState(false);
   const [editing, setEditing] = useState<Agent | "new" | null>(null);
-  const canCreate = me.role !== "user";
+  const canCreate = me.role === "admin" || me.role === "builder";
   const agents = useQuery({ queryKey: ["agents", { mine }], queryFn: () => api.get<Agent[]>(`/agents${mine ? "?mine=true" : ""}`) });
 
   const refresh = () => client.invalidateQueries({ queryKey: ["agents"] });

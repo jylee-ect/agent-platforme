@@ -4,18 +4,18 @@
 
 ---
 
-## 0. 현재 상태 요약 (2026-11-28 기준, v0.10.0)
+## 0. 현재 상태 요약 (2026-11-29 기준, v0.10.0)
 
 - **동작 기능**: 에이전트 제작·공유·사용, **멀티 에이전트**(기본 실행 방식: 오케스트레이터가 여러 에이전트에게 나눠 맡기고 종합), **웹훅**(외부 이벤트 → 실행), **스케줄**(매일·주기·한 번, 멀티 에이전트 가능), 단일 에이전트 라우팅 API(`/route`), **커넥터**(MCP 서버·REST API 등록 → 도구 자동 등록), **문서는 데이터 플랫폼에서만**(포털 업로드 → 조각 검색, 에이전트별 문서 범위), 에이전트 목록 API, **관리자 대시보드**, **실행 추적 + 답변 피드백(👍/👎)**, **실행 전 사람 승인**(데이터를 바꾸는 도구), **응답 스트리밍**(채팅·멀티 에이전트), **독립 작업 동시 위임**(PostgreSQL).
 - **권한 책임 분리**: 데이터 접근 권한은 **데이터 플랫폼이 판단**. 플랫폼은 기능(도구) 통제 + 요청자 신원을 서명 토큰(`X-Platform-Identity`)으로 전달.
 - **데이터 원칙 (사용자 지시, 2026-11-01)**: 에이전트가 쓰는 데이터와 문서는 **모두 데이터 플랫폼에서** 가져온다. 플랫폼은 업무 데이터·문서를 저장하지 않는다. 실제 데이터 플랫폼 전까지 `mock_systems/`가 그 역할.
 - **MOCK 사내 시스템**: `mock_systems/` (ITSM MCP :9201, 출입관리 REST :9202, **데이터 플랫폼 :9203 — 인사·영업·문서·고객 4개 서비스 + 범용 테이블(CSV 로 아무 데이터나 넣고 읽기 전용 SQL 로 조회), 서비스마다 다른 권한 방식**). `setup_demo.py` 가 커넥터 7개(`access`, `itsm`, `dp_hr`, `dp_sales`, `dp_docs`, `dp_customers`, `dp_tables`)와 데모 에이전트 7개를 등록. 예시 데이터와 권한 표는 [DATA_PLATFORM_MOCK.md](DATA_PLATFORM_MOCK.md). 백엔드는 `$env:MOCK_ACCESS_TOKEN = "mock-access-token"`, `$env:MOCK_DP_IDENTITY_SECRET = "mock-identity-secret"` 을 넣고 실행해야 함.
-- **거버넌스**: 테스트 사용자 6명 전환(mock 식별, `admin2` = 커넥터 승인 담당, `user_c` = 데이터 권한 정지), 역할 3종, 공개 범위 + **개인 공유**, 도구별 사용 권한(역할·부서·중지) + **개인별 허용·차단**, 토큰 한도(전체·개별), 감사 로그, 개인정보 마스킹, SSRF 차단, **커넥터 등록 2인 승인·허용 주소 목록·도구 설명 검토**, **쓰기 도구 실행 전 승인**(사람이 없는 실행에서는 제외, 웹훅은 생성 시 선택).
-- **스택**: FastAPI + SQLAlchemy(SQLite 기본, PostgreSQL 18 검증 — `DATABASE_URL`) 백엔드, Streamlit 프론트엔드, OpenAI Chat Completions API(function calling).
+- **거버넌스**: 테스트 사용자 6명 전환(mock 식별, `admin2` = 커넥터 승인 담당, `user_c` = 데이터 권한 정지, `security` = 보안 담당자), 역할 4종(**보안 담당자**: 전부 조회·사용, 변경·승인 불가 — 2026-11-29), 공개 범위 + **개인 공유**, 도구별 사용 권한(역할·부서·중지) + **개인별 허용·차단**, 토큰 한도(전체·개별), 감사 로그, 개인정보 마스킹, SSRF 차단, **커넥터 등록 2인 승인·허용 주소 목록·도구 설명 검토**, **쓰기 도구 실행 전 승인**(사람이 없는 실행에서는 제외, 웹훅은 생성 시 선택).
+- **스택**: FastAPI + SQLAlchemy(SQLite 기본, PostgreSQL 18 검증 — `DATABASE_URL`) 백엔드, React 포털(`web/`, 백엔드가 `/app/` 에서 제공), OpenAI Chat Completions API(function calling). Streamlit 화면은 2026-11-29 에 제거.
 - **표준 모델**: `gpt-6-luna` + `reasoning_effort=none` (도구를 쓰려면 필수). 라우터도 같은 모델.
-- **테스트**: 단위 67 + API 78 + 커넥터 46 + 데이터 플랫폼 64 + 웹훅 25 + 멀티 에이전트 19 + 실행 엔진 47 + MCP 61 + 포털 API 29 + 포털 화면(브라우저) 30 + Streamlit 화면 37 = 503개 항목 (PostgreSQL 백엔드, 실제 GPT). 2026-11-25 에 전체 통과, 2026-11-26 에 포털 화면 30개만 다시 돌려 통과(예시 질문 2개 추가). **2026-11-28**: 새 단위 테스트 `unit_dp_tables.py` 79개(범용 테이블·인사 데이터, 서버 불필요)와 `unit_governance.py` 통과. 인사 분석 에이전트는 별도 포트 인스턴스에서 실제 GPT 로 확인(플레이그라운드 12회). **E2E 전체(`web_e2e.py`, `e2e_data_platform.py` 등)는 범용 테이블 추가 뒤 다시 돌리지 않음** — `web_e2e.py` 는 고친 구간만 확인.
+- **테스트**: 단위 67 + API 78 + 커넥터 46 + 데이터 플랫폼 64 + 웹훅 25 + 멀티 에이전트 19 + 실행 엔진 47 + MCP 61 + 포털 API 29 + 포털 화면(브라우저) 30 + Streamlit 화면 37 = 503개 항목 (PostgreSQL 백엔드, 실제 GPT). 2026-11-25 에 전체 통과, 2026-11-26 에 포털 화면 30개만 다시 돌려 통과(예시 질문 2개 추가). **2026-11-28**: 새 단위 테스트 `unit_dp_tables.py` 79개(범용 테이블·인사 데이터, 서버 불필요)와 `unit_governance.py` 통과. 인사 분석 에이전트는 별도 포트 인스턴스에서 실제 GPT 로 확인(플레이그라운드 12회). **E2E 전체(`web_e2e.py`, `e2e_data_platform.py` 등)는 범용 테이블 추가 뒤 다시 돌리지 않음** — `web_e2e.py` 는 고친 구간만 확인. **2026-11-29**: Streamlit 화면과 그 테스트 37개(`ui_smoke.py`)를 없애 위 합계에서 37개가 빠짐(466개). 같은 날 포털 운영 화면 테스트 `web_e2e_screens.py` 48개 추가, `web_e2e.py` 33개와 함께 임시 인스턴스(:8010, SQLite, 실제 GPT)에서 통과.
 - **한 번에 띄우기 (2026-11-26)**: `run_all.cmd`(모든 서비스), `restart.cmd`(끄고 다시). 플레이그라운드 대화형에 MOCK 데이터 기준 예시 질문 21개(`web/src/pages/playgroundExamples.ts`, 사용자별 예상 결과 포함, 실제로 돌려 확인. 2026-11-28 에 '인사 데이터 분석' 5개 추가).
-- **포털 (React, v0.10)**: `web/` — 로그인(mock: 역할별 테스트 사용자 선택, 세션 쿠키), 에이전트 관리 + **MCP 공개 요청·승인**, **플레이그라운드**(실제 MCP 경로 호출, 대화형은 모델이 도구를 고르는 단계를 보여 줌), MCP 연결 관리, 사용자별 MCP 사용 허용, MOCK 데이터 관리. 빌드본을 백엔드가 `/app/` 에서 내준다(운영에 Node 서버 없음). 나머지 화면은 아직 Streamlit.
+- **포털 (React, v0.10)**: `web/` — 로그인(mock: 역할별 테스트 사용자 선택, 세션 쿠키), 에이전트 관리 + **MCP 공개 요청·승인**, **플레이그라운드**(실제 MCP 경로 호출, 대화형은 모델이 도구를 고르는 단계를 보여 줌), MCP 연결 관리, 사용자별 MCP 사용 허용, MOCK 데이터 관리. 빌드본을 백엔드가 `/app/` 에서 내준다(운영에 Node 서버 없음). **화면은 포털 하나** (Streamlit 은 2026-11-29 에 제거). 같은 날 **에이전트 채팅·멀티 에이전트·스케줄·웹훅·커넥터·대시보드·관리자 화면을 포털에 추가**(`web_e2e_screens.py` 48개 통과). 아직 화면이 없는 것은 MOCK 데이터 플랫폼 시험 콘솔(IAM 편집)뿐.
 - **방향 (사용자 지시, 2026-11-25)**: 인증은 접속한 사람 기준, 에이전트는 MCP 서버로 제공(Claude 등에서 커넥터로 연결해 사용). 웹 화면은 등록·관리·시험용. 지금은 SSO 대신 mock 사용자 선택 로그인. 설계: [AUTH_AND_PERMISSIONS.html](AUTH_AND_PERMISSIONS.html), [FRONTEND_ARCHITECTURE.html](FRONTEND_ARCHITECTURE.html)
 - **사양 기준 (사용자 지시, 2026-11-26)**: 기능 사양은 [reference_usescenario.md](reference_usescenario.md)의 시나리오에서 나온다. 현재 구현은 46개 중 3개만 대체로 맞음 → [SCENARIO_GAP.md](SCENARIO_GAP.md). 결정: 감사 로그에 SQL·인자를 남긴다(구현 전), 자동 라우팅은 플레이그라운드에 남긴다.
 - **문서 구조 (2026-11-28)**: README 는 핵심·실행 방법·문서 안내만. 상세는 `docs/` — [USER_GUIDE.md](USER_GUIDE.md)(화면·기능), [DATA_PLATFORM_MOCK.md](DATA_PLATFORM_MOCK.md)(예시 데이터·권한), [RUNNING.md](RUNNING.md)(실행·환경변수·테스트), [MCP_SERVER.md](MCP_SERVER.md)(Claude 연결).
@@ -62,7 +62,7 @@
 | 12 | "LLM 은 GPT_API 사용해" / "환경변수에 키 바꿨어 다시 업뎃해줘" | ① 백엔드를 MOCK LLM 대신 GPT_API(사용자 환경변수의 새 키)로 재시작, 지시를 메모리에 기록 ② 실제 GPT 로 전체 9종 실행 → 1건 실패: 웹훅 기본 요청문('상황 요약과 필요한 조치를 정리')을 보고 AI 가 **요청하지 않은 Word·Excel 파일**을 만듦 ③ 웹훅 실행(단일·멀티)에서는 파일 도구 제외, 파일 도구 설명을 '명시적으로 파일을 원할 때만'으로 강화 | 전체 425개 통과 (실제 GPT) |
 | 13 | "frontend 가 streamlit 이라 ui 제약… node.js 기반으로 가능한가?" → "아키텍처부터" → "서비스 분리" → "사용자별 인증체계·권한 나열, 에이전트는 다 mcp 서버 기반" → "로그인 구현, mock 사용자 선택 / 에이전트별 mcp 공개 / 포털 playground / 연결 관리 / 제작자 요청 → 관리자 승인" → "1~3 추천대로, 데이터 추가·수정·삭제 mock 화면, AI 추론·진행 단계도 보고 싶다" | ① 설계 문서 2개(프런트엔드 전환 초안 2판, 인증·권한·기능 구상). 조사 결과 Next.js 대신 **React 정적 빌드 + FastAPI 서빙**으로 결정 ② 백엔드: 웹 로그인 세션(쿠키)·같은 출처 검사, 에이전트 **MCP 공개 승인**(구성 변경 시 재승인), 사용자별 **MCP 사용 허용**, MCP 연결 관리, **플레이그라운드**(실제 MCP 경로 + 대화형: Responses API 로 모델이 MCP 도구를 고름), `/app` 서빙·CSP ③ **포털**(`web/`, React 19 + Vite 8 + Ant Design 6) 화면 7개 ④ MOCK 데이터 플랫폼: 데이터 추가·수정·삭제 API + CORS ⑤ MCP `list_agents` 검색을 단어 단위로(대화형 시험에서 긴 검색어로 0건이 나오는 것 발견) ⑥ Streamlit 인증 헤더를 스레드별로(동시 사용자 신원 혼선 방지) ⑦ 백엔드·Streamlit 을 127.0.0.1 로만 다시 띄움(로그에서 외부 스캐너 접속 확인, 성공한 요청은 없음) | 전체 501개 통과 (실제 GPT) |
 
-### Session 4 — 2026-11-26 ~ 2026-11-28 (Claude Code, Fable 5.2)
+### Session 4 — 2026-11-26 ~ 2026-11-29 (Claude Code, Fable 5.2)
 
 | # | 사용자 요청 | 수행 내용 | 결과 |
 |---|---|---|---|
@@ -72,6 +72,11 @@
 | 4 | "자동 라우팅은 플레이그라운드라도 남기자. mock 데이터 플랫폼을 만들어 줘: 같은 웹 서비스에서 UI 로 접근, mock data 를 자유롭게 넣고 CSV(전체 또는 추가) 업로드" + 결정(범용 테이블을 기존 4개 서비스 옆에 추가 / React 포털 메뉴 / 테이블+컬럼+행 권한) | ① **범용 테이블** `mock_systems/dp_tables.py`: SQLite 저장(행은 JSON), CSV 올리기(새 테이블·행 추가·전체 교체, UTF-8·CP949, 형식 추론, 10MB·5만 행), 테이블 권한(조회 허용 대상·행 필터 부서/본인·컬럼 마스킹/숨김·전체 열람 예외), **읽기 전용 SQL**(요청자에게 허용된 행·컬럼만 담은 임시 메모리 DB 에서 SELECT 1문장, authorizer·3초 제한) ② API: 에이전트용 `/tables/*` 4개(`list_tables`·`describe_table`·`run_sql`·`my_table_access`, 신원 서명 검증·판단 기록에 SQL), 화면용 `/console/tables*` ③ 커넥터 `dp_tables`, **[데모] 데이터 조회 (SQL)** ④ 포털 **데이터 플랫폼 (MOCK)** 메뉴(`DataPlatform.tsx`): 테이블 탭(CSV 올리기·내려받기, 행·컬럼 고치기, 컬럼·권한, 사용자별 조회 시험, 처음 상태로), 기존 인사·영업·고객 화면은 '고정 서비스 데이터' 탭으로 ⑤ 기본 테이블 3개(`voc_tickets`, `site_equipment`, `contracts`) ⑥ `tests/unit_dp_tables.py` | 단위 66개 통과, 브라우저로 CSV → 권한 → 조회 시험 확인, 커넥터 도구를 사용자별 직접 호출해 권한 확인. **GPT 키 만료로 에이전트 대화는 미확인**(#5 에서 확인) |
 | 5 | "예시들이 비전문가가 이해하기 어렵다. 인사정보 분석 에이전트도 넣고, 필요한 mock data 를 데이터 플랫폼에" | ① **인사 테이블 6개**(`인사_부서·직원·근태·휴가·급여·평가`, 한글 테이블·컬럼 이름, 가상 회사 5개 부서·37명, 부서A 에 초과근무 증가·연차 미사용·퇴사 흐름) + 권한(명부 누구나·근태/연차 우리 부서만·연봉/평가 본인만·인사 담당 전부) ② **[데모] 인사정보 분석**(`HR_PROMPT`) ③ 기본 테이블을 **이름별로** 한 번만 만들게 변경(이미 만들어진 저장소에도 새 기본 테이블이 생김, 지운 것은 되살리지 않음) ④ 플레이그라운드 예시 '인사 데이터 분석' 5개 ⑤ 데이터 화면 숫자 표시: 만 미만은 쉼표 없음(연도가 2,026 으로 보이던 문제) ⑥ 프롬프트 보완: 첫 실행에서 본인 2년치 연봉을 '2명 평균'으로 답함 → 최근 연도·`count(DISTINCT 사번)`·본인 행만 보이면 통계 금지 | 단위 79개 통과. 별도 포트 인스턴스에서 **실제 GPT** 로 확인: 플레이그라운드 12회 모두 알맞은 에이전트 선택, 사용자별 답이 직접 계산한 값과 일치. E2E 전체는 미실행 |
 | 6 | "개발한 내용을 docs 에 저장. README 는 핵심·문서 안내·실행 방법만 간결하게" | README(약 660줄)의 상세를 `docs/` 로 옮김: `USER_GUIDE.md`, `DATA_PLATFORM_MOCK.md`, `RUNNING.md`, `MCP_SERVER.md`. `SCENARIO_GAP.md` 신규. README 는 핵심 5가지 + 실행 3단계 + 문서 안내 표. 이 파일·SDS·SRS 갱신 | 문서만 변경 (코드의 README 절 참조 3곳 수정) |
+| 7 | (2026-11-29) "보안 담당자 하나 추가. 모든 에이전트와 모든 커넥터 등 다 접근이 가능한 사람" | ① 역할 `security`(보안 담당자)와 테스트 사용자 `security`(정보보호팀) ② `policy.py`: `can_see_all`(관리자·보안 담당자 = 전체 조회), `is_security`(역할·부서 도구 규칙 미적용), 플레이그라운드에서 승인 전 에이전트 시험 ③ 관리 API 의 조회(GET)는 보안 담당자에게도 열고 변경은 관리자만 (`governance`·`users`·`connectors`·`runs`·`schedules`·`webhooks`·`mcp_connections`) ④ MOCK 데이터 플랫폼: IAM 역할 `security_officer` = 다섯 서비스 전체 열람 (HR-5·SALES-5·DOC-3·CUS-4, 범용 테이블 전체) ⑤ 포털·Streamlit: 관리 화면을 조회 전용으로 표시 ⑥ 문서 | 단위 테스트 73 + 87개 통과, 임시 DB 로 API 36항목 확인, 포털 빌드 통과. **실제 GPT 로 묻는 E2E·화면 테스트는 돌리지 않음**(A23). 범위 결정은 내 판단: 변경·승인 권한은 넣지 않음, 쓰기 도구 실행과 데이터 전체 열람은 넣음 → B9 |
+
+| 8 | (2026-11-29) "streamlit 화면은 이제 필요 없어" | Streamlit 화면 제거: `frontend/`(12개 파일), `run_frontend.ps1`, `tests/ui_smoke.py` 삭제. `run_all.py` 에서 Streamlit 서비스와 `--no-streamlit` 제거, `requirements.txt` 에서 streamlit 제거. 백엔드·포털 코드는 변경 없음. 문서(README·RUNNING·USER_GUIDE·DATA_PLATFORM_MOCK·SDS·SRS·GOVERNANCE)를 포털 + API 기준으로 고침. **화면이 없어진 기능**: 에이전트 채팅(실행 전 승인 상자·파일 내려받기·👍/👎 포함), 멀티 에이전트, 스케줄, 웹훅, 커넥터, 대시보드, 관리자 탭 6개, MOCK 데이터 플랫폼 시험 화면(IAM 편집) — 모두 API 는 그대로 | `unit_governance` 73·`unit_dp_tables` 87 통과, `run_all.py` 컴파일 확인. 서버를 띄운 확인은 하지 않음 |
+
+| 9 | (2026-11-29) "포털에는 아래 4가지 기능은 있어야 되는 거 아냐?" (채팅 / 멀티 에이전트 / 스케줄·웹훅·커넥터 / 대시보드·관리자) | ① 포털 화면 7개: `Chat.tsx`(스트리밍·중단·실행 전 승인 상자·도구 내역·파일·👍/👎·실행 추적), `MultiAgent.tsx`(협업 과정·이어서 묻기), `Schedules.tsx`, `Webhooks.tsx`(토큰 1회 표시·시험 실행·수신 이력), `Connectors.tsx`(등록 요청·승인·허용 주소·도구 검토), `Dashboard.tsx`(지표·SVG 차트), `Admin.tsx`(탭 6개). 공통 `components/Chat.tsx`·`Charts.tsx`, 타입 `lib/api.ts` ② 메뉴를 4개 묶음(사용 / 만들기·자동화 / MCP / 관리)으로, 보안 담당자는 관리 화면 조회 전용 ③ 백엔드: 스트리밍이 끊겨도(중단) 그때까지 쓴 토큰을 감사 기록에 남김(A17), 정리 중 오류가 나도 세션을 닫게 `streaming.py` 보강 ④ 테스트 `web_e2e_screens.py` 신규, `web_e2e.py` 메뉴 찾기 보정 ⑤ 문서 갱신 | `web_e2e_screens` 48·`web_e2e` 33·단위 73+87 통과 (임시 인스턴스 :8010, SQLite, 실제 GPT). 사용자의 PostgreSQL 백엔드로는 돌리지 않음 |
 
 <!-- 다음 세션은 여기에 "### Session N — YYYY-MM-DD" 로 추가 -->
 
@@ -149,9 +154,9 @@ agent_platform/
 │  ├─ db.py · schemas.py · config.py · context.py · manage.py
 │  └─ tools/              도구 레지스트리, 기본 도구, 파일 도구 (업무 데이터 도구는 커넥터로)
 ├─ web/                포털 (React + Vite + Ant Design). 빌드본 web/dist 를 백엔드가 /app/ 에서 내줌
-│  └─ src/pages/          Login · Agents · Approvals · Playground(+ playgroundExamples.ts) · Connections · Users ·
-│                         DataPlatform(범용 테이블) · MockData(고정 서비스 데이터)
-├─ frontend/           Streamlit 화면 (app.py, views/, api.py)
+│  └─ src/pages/          Login · Chat · MultiAgent · Playground(+ playgroundExamples.ts) · Agents · Schedules · Webhooks · Connectors ·
+│                         Approvals · Connections · Users · Dashboard · Admin · DataPlatform(범용 테이블) · MockData(고정 서비스 데이터)
+│     src/components/     Common(마크다운·실행 기록) · Chat(말풍선·입력칸·피드백) · Charts(SVG 차트)
 ├─ mock_systems/       MOCK 사내 시스템
 │  ├─ data_platform.py    MOCK 데이터 플랫폼 (:9203): 인사·영업·문서·고객 + 범용 테이블 API, 시험 콘솔 API
 │  ├─ dp_tables.py        범용 테이블 저장·권한 적용·읽기 전용 SQL
@@ -161,9 +166,9 @@ agent_platform/
 │  ├─ data_platform_store/     화면에서 넣거나 바꾼 데이터 (git 제외)
 │  ├─ itsm_mcp_server.py (:9201) · access_control_api.py (:9202) · mock_llm.py (:9204)
 │  └─ setup_demo.py · send_event.py · run_mock_systems.py
-├─ tests/              단위(unit_*)·API E2E(e2e_*)·화면(ui_smoke, web_e2e)
+├─ tests/              단위(unit_*)·API E2E(e2e_*)·포털 화면(web_e2e, web_e2e_screens)
 ├─ docs/               문서 (안내는 README)
-└─ run_all.py · run_all.cmd · restart.cmd · run_backend.ps1 · run_frontend.ps1 · run_web.ps1 · build_web.ps1
+└─ run_all.py · run_all.cmd · restart.cmd · run_backend.ps1 · run_web.ps1 · build_web.ps1
 ```
 
 | 하고 싶은 일 | 파일 |
@@ -178,25 +183,25 @@ agent_platform/
 | 도구 권한·토큰 한도 저장 방식 | `backend/app/governance_store.py` |
 | 테스트 사용자·데모 에이전트 | `backend/app/security.py` → `PERSONAS`, `DEMO_AGENTS` (새 데모는 목록에 추가하면 다음 시작 때 1회 생성) |
 | 라우팅 판단 방식(후보·프롬프트·모델) | `backend/app/orchestrator.py` → `router_candidates`, `ROUTER_PROMPT`, `choose_agent` |
-| 멀티 에이전트(오케스트레이터 프롬프트·한도·위임 처리) | `backend/app/multi_agent.py` → `ORCH_PROMPT`, `orchestrate`, `_delegate`, `execute`. 화면 `frontend/views/multi_agent.py` |
-| 웹훅(수신 검사·프롬프트 구성·실행) | `backend/app/routers/webhooks.py` → `receive`, `backend/app/webhooks.py` → `build_prompt`, `run_event`. 화면 `frontend/views/webhooks.py` |
+| 멀티 에이전트(오케스트레이터 프롬프트·한도·위임 처리) | `backend/app/multi_agent.py` → `ORCH_PROMPT`, `orchestrate`, `_delegate`, `execute`. 화면 `web/src/pages/MultiAgent.tsx` |
+| 웹훅(수신 검사·프롬프트 구성·실행) | `backend/app/routers/webhooks.py` → `receive`, `backend/app/webhooks.py` → `build_prompt`, `run_event`. 화면 `web/src/pages/Webhooks.tsx` |
 | 하위 시스템에 보내는 요청자 신원 | `backend/app/identity.py`, `connectors.build_headers` |
 | 데이터 권한 시나리오(MOCK) | `mock_systems/data_platform.py`(정책 함수 `hr_fields`, `sales_scope`, `doc_check`, `customer_grant`), 사용자 권한 `mock_systems/data_platform_iam.json`(기본) / 화면에서 고친 권한 `data_platform_store/iam.json` |
-| MOCK 데이터 플랫폼 시험 화면 | API `data_platform.py` → `console_*`(`/console/*`), 화면 `frontend/views/data_platform.py`, 클라이언트 `api.dp_*` |
+| MOCK 데이터 플랫폼 시험 콘솔 | API `data_platform.py` → `console_*`(`/console/*`). 화면은 없음(Swagger `:9203/docs`) |
 | 스케줄 주기 종류·실행 방식 | `backend/app/scheduler.py` → `compute_next_run`, `run_schedule` |
 | 개인별 권한 저장 | `backend/app/governance_store.py` → `user_overrides`, `set_user_override` |
-| 대시보드 지표 추가 | 백엔드 `routers/governance.py` → `dashboard`, 화면 `frontend/views/dashboard.py` |
-| 새 화면 추가 | `frontend/views/` 에 모듈 추가 → `app.py` import·reload 목록·메뉴에 등록 |
+| 대시보드 지표 추가 | 백엔드 `routers/governance.py` → `dashboard`, 화면 `web/src/pages/Dashboard.tsx`(차트는 `components/Charts.tsx`) |
+| 새 화면 추가 | `web/src/pages/` 에 페이지 추가 → `App.tsx` 의 메뉴(`items`)·`Routes` 에 등록, 호출·타입은 `lib/api.ts` → `build_web.ps1` |
 | 커넥터 유형 추가 (예: GraphQL, DB) | `backend/app/connectors.py` → `discover_*`·`call_*` 추가, `sync`·`_make_func` 분기, 스키마 `ConnectorType` |
 | 커넥터 도구 기본 권한 규칙 | `connectors.register` (쓰기 도구 = high·관리자·실행 전 승인, 검토 전 도구는 등록 안 함) |
 | MOCK 사내 시스템 | `mock_systems/` (등록은 `setup_demo.py`, 이벤트 발송은 `send_event.py`) |
 | 에이전트 실행 방식 변경(루프, 파라미터, 기록) | `backend/app/runtime.py` → `agent_events()`(이벤트 생성기), `run_agent()`(소비), `model_turn()`(모델 호출·스트리밍 조립) |
 | MCP 서버 (도구·인증·제한) | `backend/app/mcp_server.py`(도구 `TOOLS`, `_run`), OAuth `backend/app/mcp_oauth.py`(`PlatformOAuthProvider`, 로그인 화면 `router`), 연결 `main.py`(경로별 `Route`, lifespan `session_manager.run()`), stdio `backend/mcp_stdio.py` |
 | GPT 없이 시험 | `mock_systems/mock_llm.py` (규칙: 계산식 → calculator, '워드'·'엑셀' → 파일 도구, call_agent·select_agent 응답) |
-| 실행 추적·피드백 | 기록 `runtime.agent_events`·`multi_agent.orchestrate_events`(`events` 목록), 조회 `routers/runs.py` (`PRIVATE_KEYS` = 관리자에게 숨길 항목), 화면 `ui_common.run_footer`·`show_trace` |
-| 실행 전 승인 | 판단 `runtime.toolset`(approval 모드 ask·block·allow), 결정 `runtime.decide_approval`, API `routers/conversations.py` → `decide`, 화면 `app.py` → `page_chat` 승인 상자. 도구 기본값 `Tool.writes` |
-| 스트리밍 응답 | `backend/app/streaming.py` → `stream_events` (SSE), 화면 `ui_common.show_stream`, 클라이언트 `api._stream` |
-| 커넥터 승인·허용 주소·도구 검토 | `backend/app/routers/connectors.py`(`approve`·`reject`·`tools/review`·`allowed-hosts`), `connectors.check_hosts`·`review_status`·`tool_hash`, 화면 `views/connectors.py` |
+| 실행 추적·피드백 | 기록 `runtime.agent_events`·`multi_agent.orchestrate_events`(`events` 목록), 조회 `routers/runs.py` (`PRIVATE_KEYS` = 관리자에게 숨길 항목), 화면 `components/Chat.tsx` → `RunFooter` |
+| 실행 전 승인 | 판단 `runtime.toolset`(approval 모드 ask·block·allow), 결정 `runtime.decide_approval`, API `routers/conversations.py` → `decide`, 화면 `web/src/pages/Chat.tsx` 의 승인 상자. 도구 기본값 `Tool.writes` |
+| 스트리밍 응답 | `backend/app/streaming.py` → `stream_events` (SSE). 포털 쪽 SSE 읽기는 `web/src/lib/sse.ts` |
+| 커넥터 승인·허용 주소·도구 검토 | `backend/app/routers/connectors.py`(`approve`·`reject`·`tools/review`·`allowed-hosts`), `connectors.check_hosts`·`review_status`·`tool_hash`, 화면 `web/src/pages/Connectors.tsx` |
 | API 엔드포인트 추가·변경 | `backend/app/routers/*.py` (새 라우터는 `main.py`에 등록), 요청·응답 형식은 `schemas.py` |
 | 권한 규칙 변경 | `backend/app/policy.py` + `tests/unit_governance.py` |
 | 인증 방식 변경(SSO) | `backend/app/security.py` → `get_current_user` |
@@ -205,12 +210,12 @@ agent_platform/
 | 문서 추가 (시연용 기본 문서) | `mock_systems/data_platform_seed/<컬렉션>/*.md` (frontmatter: title, classification, departments). 사람이 올리는 문서는 포털 `:9203/portal` |
 | 문서 검색 방식 (MOCK) | `mock_systems/dp_docstore.py` → `chunk`, `score`, `DocStore.search` |
 | 문서 올리기·열람 규칙 (MOCK) | `mock_systems/data_platform.py` → `can_upload`, `doc_check` |
-| 에이전트 문서 범위 적용 | `backend/app/runtime.py` (system 안내 + `collections` 인자 고정), 화면 `frontend/app.py` → `agent_form` |
+| 에이전트 문서 범위 적용 | `backend/app/runtime.py` (system 안내 + `collections` 인자 고정), 화면 `web/src/pages/Agents.tsx` |
 | 데이터 플랫폼 연동 | 커넥터 등록(`identity_secret_env`) + `config.DOCS_CONNECTOR` |
 | DB 테이블·컬럼 변경 | `backend/app/db.py`. nullable 컬럼 추가는 재시작만 하면 자동 반영되고, 그 외 변경은 `backend/agent_platform.db` 삭제 후 재시작(데이터 삭제됨) |
-| 환경변수·기본값 | `backend/app/config.py`, 프론트는 `frontend/api.py`의 `BACKEND_URL` |
-| 화면 수정 | `frontend/app.py` (`login`, `page_chat`, `page_agents`, `agent_form`, `page_docs`, `page_admin` → `admin_users`·`admin_tool_policies`·`admin_token_limits`·`admin_audit`) |
-| 백엔드 호출 함수 추가 | `frontend/api.py` |
+| 환경변수·기본값 | `backend/app/config.py` |
+| 화면 수정 | `web/src/pages/*.tsx`, 공통은 `web/src/lib/`(`api.ts`, `auth.tsx`, `sse.ts`). 고친 뒤 `build_web.ps1` |
+| 백엔드 호출 함수·응답 타입 추가 | `web/src/lib/api.ts` |
 
 ---
 
@@ -220,7 +225,7 @@ agent_platform/
 2. **DB 메시지는 OpenAI 메시지 형식을 유지합니다.** `assistant`(tool_calls 포함) 다음에는 반드시 같은 `tool_call_id`를 가진 `tool` 메시지가 이어져야 합니다. 순서가 깨지면 다음 호출에서 OpenAI가 400을 반환합니다.
 3. **도구 함수는 문자열이나 JSON 직렬화 가능한 값을 반환합니다.** 예외는 `Tool.run()`이 잡아 `ERROR:` 문자열로 바꿉니다.
 4. **에이전트의 `tools`에는 레지스트리에 있는 이름만 허용합니다**(`routers/agents.check_tools`).
-5. **프론트는 `frontend/api.py`를 통해서만 백엔드를 호출합니다.**
+5. **포털은 `web/src/lib/api.ts`(스트림은 `lib/sse.ts`)를 통해서만 백엔드를 호출합니다.**
 6. **기능을 바꾸면 `tests/`도 함께 갱신하고**, §5 검증 루틴을 통과시킵니다.
 7. **문서 동기화**: API·DB·설정을 바꾸면 `docs/SDS.md`를, 요구사항 상태가 바뀌면 `docs/SRS.md`를, 통제 항목이 바뀌면 `docs/GOVERNANCE.md`를 갱신합니다. 화면·사용법은 `docs/USER_GUIDE.md`, MOCK 데이터·권한은 `docs/DATA_PLATFORM_MOCK.md`, 실행 방법·환경변수·테스트는 `docs/RUNNING.md`에 씁니다. **README 는 핵심·실행 방법·문서 안내만 두고 짧게 유지합니다** (상세를 README 에 다시 쌓지 않습니다).
 8. **새 엔드포인트에는 반드시 인증 의존성**(`get_current_user` 또는 `require_roles`)을 붙입니다. 예외는 `/health`, `/auth/personas`(mock), 그리고 토큰으로 인증하는 `/hooks/{id}`입니다.
@@ -242,20 +247,19 @@ agent_platform/
 $env:MOCK_ACCESS_TOKEN = "mock-access-token"; $env:MOCK_DP_IDENTITY_SECRET = "mock-identity-secret"; .\run_backend.ps1
 # 2) 테스트 (백엔드는 AUTH_MODE=mock, 기본값)
 $env:PYTHONIOENCODING = "utf-8"
-.\.venv\Scripts\python.exe tests\unit_governance.py    # 63개, 서버 불필요
-.\.venv\Scripts\python.exe tests\unit_dp_tables.py     # 79개, 서버 불필요 (범용 테이블·인사 데이터)
+.\.venv\Scripts\python.exe tests\unit_governance.py    # 73개, 서버 불필요
+.\.venv\Scripts\python.exe tests\unit_dp_tables.py     # 87개, 서버 불필요 (범용 테이블·인사 데이터·보안 담당자 전체 열람)
 .\.venv\Scripts\python.exe tests\e2e_api.py            # 78개 (약 3~4분)
-.\.venv\Scripts\python.exe tests\ui_smoke.py           # 37개
 .\.venv\Scripts\python.exe tests\e2e_connectors.py     # 46개 (MOCK 시스템 필요, MOCK 시스템은 이 버전으로 재시작)
 .\.venv\Scripts\python.exe tests\e2e_data_platform.py  # 64개 (MOCK 시스템 필요, 시작 시 MOCK IAM 초기화)
 .\.venv\Scripts\python.exe tests\e2e_webhooks.py       # 25개
 .\.venv\Scripts\python.exe tests\e2e_multi_agent.py    # 19개 (MOCK 데이터 플랫폼 필요)
 .\.venv\Scripts\python.exe tests\e2e_runtime.py        # 38개 (추적·피드백·승인·스트리밍·동시 위임·웹훅 쓰기 차단)
 $t = "tests"; .\.venv\Scripts\python.exe $t\e2e_mcp.py; .\.venv\Scripts\python.exe $t\e2e_portal.py   # MCP 61개, 포털 API 29개
-.\build_web.ps1; .\.venv\Scripts\python.exe tests\web_e2e.py     # 포털 화면 (Edge 브라우저, 백엔드 재시작 필요)
+.\build_web.ps1; .\.venv\Scripts\python.exe tests\web_e2e.py     # 포털 화면 33개 (Edge 브라우저, 백엔드 재시작 필요)
+.\.venv\Scripts\python.exe tests\web_e2e_screens.py              # 포털 운영 화면 48개 (채팅·승인·멀티·스케줄·웹훅·커넥터·대시보드·관리자)
 # 테스트끼리 zz_test_ 정리가 겹치므로 동시에 돌리지 말고 하나씩
-# 3) 화면 확인
-.\run_frontend.ps1   # http://127.0.0.1:8501
+# 3) 화면 확인: http://127.0.0.1:8000/app/ (포털)
 ```
 
 모든 테스트가 `PASS`이고 종료 코드가 0이면 완료로 봅니다. E2E·화면 테스트는 `zz_test_` 접두어 사용자·에이전트를 만들었다가 지우고, 바꾼 도구 권한·토큰 한도를 원복합니다.
@@ -299,6 +303,10 @@ $t = "tests"; .\.venv\Scripts\python.exe $t\e2e_mcp.py; .\.venv\Scripts\python.e
 | 테스트 관리자가 쓰기 도구를 못 씀 ('허용 부서: 부서A') | 커넥터 기본 부서(`default_departments`)가 쓰기 도구에도 적용됨 (역할 admin + 부서A 둘 다 필요) | 쓰기 도구 권한은 도구 권한 화면에서 따로 조정. 테스트는 부서 제한을 풀고 실행 |
 | uvicorn `--reload`가 변경을 감지했다고 출력했는데 계속 옛 버전(`/openapi.json` 버전) 응답 | Windows 에서 재시작이 끝나지 않거나 spawn 자식이 남음 | 버전 문자열로 확인하고, 안 바뀌면 uvicorn 부모·자식 프로세스를 모두 끄고 다시 실행 |
 | `GPT_API` 키를 바꿨는데 계속 401 (`expired_secret_key`) | 키를 사용자 환경변수에 새로 넣어도, 이미 열려 있던 터미널·VSCode 와 거기서 띄운 서버는 예전 값을 갖고 있음. 시스템 환경변수에 예전 키가 남아 있는 경우도 있었음 | 새 터미널에서 `restart.cmd`. 확인: `[Environment]::GetEnvironmentVariable('GPT_API','User')` 와 `'Machine'` 을 둘 다 봄 |
+| 스트리밍을 중간에 끊은 뒤 SQLite 백엔드의 모든 쓰기가 `database is locked` | 끊김 정리(GeneratorExit)에서 커밋이 실패하면 `events.close()` 가 예외를 내 `session.close()` 가 건너뛰어졌고, 그 세션이 잠금을 쥔 채 남음 | `streaming.py` 의 정리를 `try/finally` 로, 끊김 기록은 실패하면 rollback. SQLite 는 끊긴 직후 다른 요청과 겹치면 기록이 실패할 수 있음(잠금은 풀림). PostgreSQL 에서는 해당 없음 |
+| 포털을 `:8000` 이 아닌 포트로 띄우면 데이터 플랫폼 (MOCK) 화면이 비어 있음 | MOCK 데이터 플랫폼의 CORS 가 `:8000` 출처만 허용 | MOCK 데이터 플랫폼을 `MOCK_DP_CORS_ORIGINS=http://127.0.0.1:<포트>` 로 실행 |
+| Playwright 에서 `menuitem` 이름이 '에이전트'인 메뉴가 3개로 잡힘 | 메뉴에 '에이전트 채팅'·'멀티 에이전트'가 생겼고, 접근성 이름 앞에 아이콘 이름이 붙음(`comment 에이전트 채팅`) | 이름 전체를 정규식으로 맞춤 (`tests/web_e2e.py` → `menu`) |
+| Playwright 에서 서랍 안의 요소를 못 찾음 | antd 6 의 Drawer 본문 클래스는 `.ant-drawer-section` (`.ant-drawer-content` 아님) | `.ant-drawer-section` 사용 |
 | 기본 테이블을 `tables.json` 에 추가했는데 이미 쓰던 저장소에는 안 생김 | 기본 테이블을 '저장소가 비었을 때 한 번'만 만들었음 | 이름별로 만든 기록을 남기게 변경(`TableStore.seed`, kv `seeded` = 이름 목록). 화면에서 지운 기본 테이블은 되살리지 않음 |
 | 데이터 화면에서 연도가 `2,026` 으로 보임 | 숫자 컬럼을 모두 `toLocaleString()` 으로 표시 | 만 이상만 쉼표(`DataPlatform.tsx` → `showNumber`) |
 | 에이전트가 본인 2년치 연봉 2행을 '2명 평균'으로 답함 | 본인 행만 보이는 테이블에서 행 수를 사람 수로 셈 | 프롬프트에 '기간을 말하지 않으면 가장 최근 연도', '`count(DISTINCT 사번)`', '본인 행만 보이면 통계를 내지 않는다' 추가 (`HR_PROMPT`) |
@@ -319,11 +327,11 @@ ID는 그룹 문자 + 번호이며 순서를 바꿔도 ID는 유지합니다. �
 | A23 | E2E 전체 다시 실행 (`web_e2e.py`, `e2e_data_platform.py`, `e2e_connectors.py` 등) | 범용 테이블·인사 데이터 추가 뒤 단위 테스트와 고친 구간만 확인함. 커넥터·데모 에이전트 수가 6·5 → 7·7 로 바뀌어 기대값 확인 필요 |
 | A12 | 피드백·추적 활용: 👎 답변 모아 보기에서 에이전트 수정으로 바로 가기, 추적 보관 기간 | A2 후속. 추적에 도구 결과 일부가 남으므로 보관 기간은 B3(대화 보관)과 함께 결정 |
 | A14 | MCP 연결: 오래 안 쓴 클라이언트 정리, 마지막 사용 시각 표시 | 연결 목록·개별 끊기(본인·관리자)는 v0.10 포털에서 완료 |
-| A16 | 포털로 나머지 화면 이전: 스케줄, 웹훅, 커넥터, 대시보드, 관리자(사용자 추가·도구 권한·토큰 한도·감사 로그) | 지금은 Streamlit 에 있음. 옮길 때마다 `ui_smoke.py` 항목을 `web_e2e.py` 로 |
-| A17 | 중단(연결 끊김) 시 그때까지 쓴 토큰을 한도에 집계, 멀티 에이전트는 중단된 요청 저장 | `runtime.py`·`multi_agent.py` 의 끊김 경로가 감사 기록(토큰)을 남기지 않음. 포털에 채팅 중단을 넣기 전 필수 |
+| A16 | 포털에 남은 화면: MOCK 데이터 플랫폼 시험 콘솔(사용자별 호출·IAM 편집·판단 기록), 에이전트 폼의 모델·temperature·reasoning_effort, 데이터 플랫폼 문서 안내 | 채팅·멀티 에이전트·스케줄·웹훅·커넥터·대시보드·관리자는 2026-11-29 에 완료. 예전 Streamlit 코드는 git 이력(커밋 `169337c` 의 `frontend/`)에 있음 |
+| A17 | 중단 처리 마무리: 멀티 에이전트는 중단된 요청을 대화 이력에 저장, 끝나지 않은 모델 호출의 토큰 집계 | 끝난 모델 호출의 토큰 집계는 2026-11-29 에 완료(`runtime.py`·`multi_agent.py`). 지금은 중단한 멀티 에이전트 요청이 작업 화면에 남지 않고, 스트리밍 중이던 모델 호출 1회분 토큰은 빠짐 |
 | A18 | 에이전트 실행을 Responses API 로 전환 | 에이전트 내부의 추론 요약을 실행 기록에 남길 수 있음. 지금 모델은 Chat Completions 에서 도구 + 추론을 함께 못 씀 |
 | A19 | 포털 타입 자동 생성(Hey API)·코드 검사(Biome) 도입 | 지금은 응답 타입을 `web/src/lib/api.ts` 에 손으로 적음 |
-| A20 | MCP 에서 요청한 쓰기 작업을 포털에서 승인 후 이어가기 | 지금 MCP·플레이그라운드에서는 승인 필요 도구를 실행하지 않음 (Streamlit 채팅에서만 승인 가능) |
+| A20 | MCP 에서 요청한 쓰기 작업을 포털에서 승인 후 이어가기 | 지금 MCP·플레이그라운드에서는 승인 필요 도구를 실행하지 않음 (승인은 포털의 에이전트 채팅 화면에서만 가능) |
 | A15 | 실제 Claude 커넥터 연결 시험 (HTTPS 공개 서버 또는 MCP tunnels) | 운영 서버 결정 필요 (D1) |
 | A13 | 멀티 에이전트 위임 중 승인 (지금은 위임에서 승인 필요 도구 제외) | 오케스트레이터 일시 정지·재개가 필요해 복잡. 실사용에서 필요해지면 |
 | A9 | 웹훅 보강: 발신 IP 허용 목록, HMAC 본문 서명(`X-Signature`) | GOVERNANCE L21. 쓰기 도구 차단 설정은 완료(v0.8) |
@@ -335,6 +343,7 @@ ID는 그룹 문자 + 번호이며 순서를 바꿔도 ID는 유지합니다. �
 |---|---|---|
 | B7 | 플랫폼의 사용자×도구 권한(역할·부서·개인별)을 없애고 시나리오대로 두 겹(에이전트 허용 범위 × 데이터 플랫폼의 사용자 권한)으로 | 유지할지 줄일지. 줄이면 사용자별 권한을 스스로 못 거르는 업무 시스템 도구에만 예외로 남길지 ([SCENARIO_GAP.md](SCENARIO_GAP.md) §6) |
 | B8 | 웹훅, 에이전트를 지정하지 않은 스케줄·웹훅의 자동 라우팅 | 시나리오에 없는 기능. 시나리오에 추가할지 구현에서 뺄지 (플레이그라운드의 자동 라우팅은 남기기로 결정) |
+| B9 | 보안 담당자의 권한 범위 확정, 시나리오 SC3(고위험 항목 '관리자 + 보안 담당' 추가 승인) 구현 | 지금은 전체 조회·사용(쓰기 도구·데이터 전체 열람 포함), 변경·승인 없음. 조회만으로 줄일지, 추가 승인을 맡길지 (GOVERNANCE §10, L32) |
 | B1 | **실제 사내 시스템 1호 커넥터 연동** | 대상 시스템, 연동 기준(GOVERNANCE D-8) |
 | B2 | SSO + 조직도 연동 (`security.get_current_user` 교체, MCP 로그인 화면도 IdP 로) | OIDC / SAML |
 | B3 | 대화 보관 기간 자동 삭제 | 보관 기간 |

@@ -57,7 +57,7 @@ app = FastAPI(
     lifespan=lifespan,
     description="`/health`, `/auth/personas`, `/auth/login`, `/auth/logout` 을 제외한 모든 API 는 사용자 식별이 필요합니다 "
                 "(웹훅 수신 `/hooks/{id}` 는 사용자 대신 `X-Webhook-Token` 으로 인증). "
-                "mock 모드에서는 우측 상단 Authorize 의 `X-User` 에 아이디(admin, admin2, user_a, user_a2, user_b, user_c, user_d)를 넣으세요. "
+                "mock 모드에서는 우측 상단 Authorize 의 `X-User` 에 아이디(admin, admin2, security, user_a, user_a2, user_b, user_c, user_d)를 넣으세요. "
                 f"MCP 서버: `{MCP_PUBLIC_URL}/mcp` (OAuth 또는 플랫폼 API 키 Bearer).",
 )
 

@@ -2,8 +2,8 @@
 
 | 항목 | 내용 |
 |---|---|
-| 문서 버전 | 0.11 |
-| 작성일 | 2026-11-01 (최근 수정 2026-11-28) |
+| 문서 버전 | 0.14 |
+| 작성일 | 2026-11-01 (최근 수정 2026-11-29) |
 | 대상 시스템 버전 | v0.10.0 |
 | 관련 문서 | [SRS.md](SRS.md), [GOVERNANCE.md](GOVERNANCE.md), [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md), 사용법 [USER_GUIDE.md](USER_GUIDE.md), MOCK 데이터 [DATA_PLATFORM_MOCK.md](DATA_PLATFORM_MOCK.md), 실행·환경변수 [RUNNING.md](RUNNING.md) |
 
@@ -19,12 +19,15 @@
 | 0.8 | 실행 엔진을 이벤트 생성기(`runtime.agent_events`, `multi_agent.orchestrate_events`)로 재구성 → **스트리밍**(`streaming.py`, SSE), **실행 추적**(`run_traces`, `routers/runs.py`)·피드백, **실행 전 사람 승인**(`tool_approvals`, `tool_policies.requires_approval`, `Tool.writes`), **동시 위임**(`ORCH_MAX_PARALLEL`), 웹훅 `block_write_tools`, **커넥터 등록 승인·허용 주소·도구 설명 검토**(`connectors.approval_status`·`tool_reviews`). 내장 업무 데이터 도구 2종 삭제. PostgreSQL 검증 + `DB_AUTO_CREATE` |
 | 0.10 | 포털(React) 9-1절: 세션 로그인, MCP 공개 승인, 플레이그라운드, 연결 관리, MOCK 데이터 관리, /app 서빙 |
 | 0.11 | MOCK 데이터 플랫폼 **범용 테이블**(`mock_systems/dp_tables.py`, `/tables/*`, `/console/tables*`, 커넥터 `dp_tables`): CSV 올리기, 테이블·컬럼·행 권한, 읽기 전용 SQL. 인사 분석용 기본 테이블 6개와 데모 에이전트 2개. 8절 '범용 테이블'. 플랫폼(백엔드) 코드는 변경 없음 (대상 시스템 버전 그대로) |
+| 0.12 | **보안 담당자 역할** `security`: `policy.SEE_ALL_ROLES`·`can_see_all`(관리자·보안 담당자는 남의 에이전트·커넥터·실행 추적·스케줄·웹훅·MCP 연결과 관리 API 의 GET 을 조회), `is_security`(도구의 역할·부서 규칙 미적용, 플레이그라운드에서 승인 전 에이전트 시험). 변경 API 는 그대로 `admin` 만. MOCK 데이터 플랫폼은 IAM 역할 `security_officer`(`dp_tables.FULL_ACCESS_ROLE`)에 다섯 서비스 전체 열람. API 표의 권한 칸이 `admin` 인 조회(GET)는 `security` 도 가능 |
+| 0.13 | **Streamlit 화면 제거** (2026-11-29): `frontend/`, `run_frontend.ps1`, `tests/ui_smoke.py`, `requirements.txt` 의 streamlit 삭제. 화면은 포털(9절) 하나. 채팅·멀티 에이전트·스케줄·웹훅·커넥터·대시보드·관리 기능은 백엔드 API 그대로이고 화면만 없음 |
+| 0.14 | **포털 운영 화면** (2026-11-29, 9-1절): 에이전트 채팅(`Chat.tsx`), 멀티 에이전트, 스케줄, 웹훅, 커넥터, 대시보드, 관리자. 백엔드 API 는 그대로 쓰고 화면만 추가. 실행 엔진: 스트리밍이 중간에 끊겨도 그때까지 쓴 토큰을 감사 기록(= 일일 한도)에 남기고(`runtime.py`·`multi_agent.py` 의 GeneratorExit 처리), 정리 중 오류가 나도 DB 세션을 닫음(`streaming.py`) |
 
 ---
 
 ## 1. 요약
 
-1. **구조**: Streamlit UI(:8501) → FastAPI 백엔드(:8000) → OpenAI Chat Completions API. UI는 REST로만 백엔드를 호출합니다.
+1. **구조**: 브라우저(포털, React 빌드본) → FastAPI 백엔드(:8000, 포털을 `/app/` 에서 함께 제공) → OpenAI Chat Completions API. 포털과 외부 시스템은 REST 로, AI 클라이언트는 MCP(`/mcp`)로 백엔드를 호출합니다.
 2. **식별·권한**: 사용자는 `X-User`(mock 모드, 테스트용)나 `X-API-Key`(외부 연동)로 식별합니다. 접근 판단은 모두 `policy.py`에서 합니다. 대상은 역할, 에이전트 공개 범위, **도구 사용 권한(역할·부서·사용 중지)** 입니다. 데이터·문서 열람 권한은 판단하지 않습니다(데이터 플랫폼 몫).
 3. **실행**: `runtime.run_agent()`는 다음 순서로 처리합니다.
    - 토큰 한도 확인 (DB 설정)
@@ -32,8 +35,8 @@
    - **요청자가 쓸 수 없는 도구 제외**
    - GPT ↔ 도구 반복 (최대 8회)
    - 감사 기록
-4. **정책은 데이터**: 도구 권한(`tool_policies`, 개인별 `user_tool_overrides`)과 토큰 한도(`settings`, `users.daily_token_limit`)는 DB에 두고 관리자 API·화면으로 바꿉니다.
-5. **멀티 에이전트(기본 실행 방식)**: `multi_agent.orchestrate()`의 오케스트레이터 모델이 `call_agent(agent_id, task)` 함수 호출로 요청자 권한 기준 후보 에이전트들에게 작업을 맡기고, 각 위임을 같은 `run_agent()`로 실행한 뒤 결과를 종합합니다. 화면 요청·스케줄·웹훅이 모두 `multi_agent.execute()`를 거칩니다(에이전트를 지정하면 그 에이전트 1개). 단일 에이전트 라우팅(`orchestrator.route_and_run`, `POST /route`)도 유지합니다.
+4. **정책은 데이터**: 도구 권한(`tool_policies`, 개인별 `user_tool_overrides`)과 토큰 한도(`settings`, `users.daily_token_limit`)는 DB에 두고 관리자 화면·API로 바꿉니다.
+5. **멀티 에이전트(기본 실행 방식)**: `multi_agent.orchestrate()`의 오케스트레이터 모델이 `call_agent(agent_id, task)` 함수 호출로 요청자 권한 기준 후보 에이전트들에게 작업을 맡기고, 각 위임을 같은 `run_agent()`로 실행한 뒤 결과를 종합합니다. API 요청·스케줄·웹훅이 모두 `multi_agent.execute()`를 거칩니다(에이전트를 지정하면 그 에이전트 1개). 단일 에이전트 라우팅(`orchestrator.route_and_run`, `POST /route`)도 유지합니다.
 5-1. **웹훅**: `POST /hooks/{id}`가 토큰(해시 비교)·사용 여부·크기·분당 건수를 검사하고 이벤트를 기록한 뒤, 백그라운드(또는 `wait=true`면 동기)로 소유자 권한 실행합니다.
 6. **문서**: 플랫폼은 문서를 저장하지 않습니다. 에이전트는 데이터 플랫폼 문서 커넥터(`dp_docs`)의 `search_documents`(본문 조각 검색)·`read_document`로 읽고, 에이전트의 `doc_collections`가 검색 범위를 고정합니다. 문서 올리기는 데이터 플랫폼 포털에서 합니다.
 7. **커넥터**: 관리자가 MCP 서버·REST API를 등록하면 `connectors.sync`가 기능 목록을 읽어 `REGISTRY`에 `<커넥터>__<기능>` 도구로 **실행 중에** 등록합니다. 호출은 커넥터 설정 사본을 쥔 클로저가 대행하고(비밀값은 환경변수), 권한·감사는 내장 도구와 같은 경로를 탑니다.
@@ -45,8 +48,8 @@
 ## 2. 아키텍처
 
 ```
- 브라우저 ──HTTP──▶ Streamlit (frontend/) :8501
-                    app.py ─ api.py  (세션의 API 키를 X-API-Key 로 전송)
+ 브라우저 ──HTTP──▶ 포털 (web/dist, 백엔드가 /app/ 에서 제공)      AI 클라이언트 ──MCP──▶ /mcp
+                    세션 쿠키 (HttpOnly) · 외부 연동은 X-API-Key
                          │ REST (JSON)
                          ▼
  ┌──────────────── FastAPI (backend/app/) :8000 ───────────────────────────┐
@@ -74,8 +77,8 @@
 | 백엔드 | FastAPI / Starlette / Uvicorn | 0.162.0 / 1.9.0 / 0.54.0 |
 | ORM · 검증 | SQLAlchemy / Pydantic | 2.1.6 / 2.14.1 |
 | LLM | openai SDK | 3.37.0 |
-| HTTP | httpx(도구), requests(프론트·테스트) | 0.28.1 / 2.34.2 |
-| 프론트 | Streamlit | 1.66.1 |
+| HTTP | httpx(도구), requests(테스트·데모 스크립트) | 0.28.1 / 2.34.2 |
+| 프론트 | React + Vite + Ant Design (포털, 9절) | 9절 참고 |
 | DB | SQLite (기본), `DATABASE_URL`로 교체 가능 | — |
 
 > `requirements.txt`는 하한 버전만 지정합니다(`>=`). 버전을 고정하지 않았습니다.
@@ -111,11 +114,7 @@
 | `tools/builtin.py` | `get_current_time`, `calculator`, `fetch_url` + `check_public_url`(SSRF) |
 | `tools/mock_tools.py` | `get_platform_status`(관리자, 플랫폼 자체 현황). 업무 데이터 도구는 두지 않음 (데이터 플랫폼 커넥터로) |
 | `manage.py` | CLI: `list-users`, `create-user`, `rotate-key` |
-| `frontend/api.py` | REST 클라이언트. `set_identity(username | api_key)`, 오류를 `ApiError(status)`로 변환, `_stream`(SSE 이벤트 생성기) |
-| `frontend/ui_common.py` | 공통 라벨, `show_error`, `scope_label`, `render_messages`, `show_stream`(SSE 이벤트 → `st.write_stream` + 진행 상태 상자), `run_footer`(👍/👎·의견, 실행 추적 토글), `show_trace` |
-| `frontend/views/` | `data_platform.py`(🧪 MOCK 데이터 플랫폼 시험 화면, mock 모드), `multi_agent.py`(멀티 에이전트), `schedules.py`(스케줄), `webhooks.py`(웹훅), `dashboard.py`(대시보드), `connectors.py`(커넥터), `permissions.py`(관리자 → 개인별 권한) |
 | `mock_systems/` | 시연용 MOCK 사내 시스템: `itsm_mcp_server.py`(MCPServer, :9201/mcp), `access_control_api.py`(FastAPI, :9202, X-API-Token), `data_platform.py`(FastAPI, :9203, 서비스 5개(인사·영업·문서·고객·범용 테이블)를 하위 앱으로 mount, 서명 토큰 검증 + `data_platform_iam.json` 기준 판단, 결정 로그 `/audit/decisions`, **시험 콘솔 `/console/*`**: 조회 API 목록·고른 사용자 신원으로 호출(데이터 플랫폼이 직접 서명, 발급자 dp-console)·IAM 편집/초기화(`data_platform_store/iam.json`)·원본 데이터), `dp_tables.py`(범용 테이블: 저장·CSV·권한 적용·읽기 전용 SQL), `dp_docstore.py`(문서 저장·조각 검색), `run_mock_systems.py`(셋 다 실행), `setup_demo.py`(커넥터 7개·데모 에이전트 7개 등록), `send_event.py`(웹훅 이벤트 발송) |
-| `frontend/app.py` | 화면 (§9) |
 
 ---
 
@@ -520,7 +519,7 @@ def fn(**kwargs) -> str | JSON 직렬화 가능 값
     ctx = require_tool_context()   # 필요하면 요청 사용자·세션 사용
 ```
 
-**사용 권한 판단** (`policy.tool_denial_reason`, 관리자도 예외 없음): `enabled=false` → 거부 / **개인 차단 → 거부 / 개인 허용 → 허용** / `allowed_roles`가 있고 역할이 없으면 거부 / `allowed_departments`가 있고 부서가 없으면 거부. **부착**은 관리자는 모든 도구, 제작자는 본인이 실행 가능한 도구만 가능합니다.
+**사용 권한 판단** (`policy.tool_denial_reason`, 관리자도 예외 없음): `enabled=false` → 거부 / **개인 차단 → 거부 / 개인 허용 → 허용** / **보안 담당자 → 허용**(역할·부서 규칙 미적용) / `allowed_roles`가 있고 역할이 없으면 거부 / `allowed_departments`가 있고 부서가 없으면 거부. **부착**은 관리자는 모든 도구, 제작자는 본인이 실행 가능한 도구만 가능합니다.
 
 | 도구 | risk | 기본 권한 | 기능 | 통제 |
 |---|---|---|---|---|
@@ -564,31 +563,33 @@ def fn(**kwargs) -> str | JSON 직렬화 가능 값
 
 ---
 
-## 9. 화면 설계 (Streamlit)
+## 9. 화면 설계
 
-| 화면 | 대상 | 구성 |
+화면은 포털(9-1) 하나입니다. v0.12 까지 있던 Streamlit 화면(`frontend/`)은 2026-11-29 에 없애고, 그 화면들을 포털에 다시 만들었습니다(v0.14).
+
+| 화면 (`web/src/pages`) | 대상 | 쓰는 API (§6) |
 |---|---|---|
-| 로그인 (사이드바) | 전체 | mock 모드: **테스트 사용자 선택**(바꾸면 즉시 전환, 대화 선택 상태 초기화) / api_key 모드: 키 입력 |
-| 사이드바 | 전체 | 이름·역할·부서, 오늘 토큰 사용량/적용 한도 진행바, 메뉴 |
-| **멀티 에이전트** (첫 화면) | 전체 | 요청 입력 → 요청별로 '협업 과정' 펼침(에이전트별 상태·시간·토큰·맡긴 작업·사용 도구·제외 도구·결과) + 종합 답변. 이어서 물으면 같은 작업. 사이드바: 새 요청, 최근 작업(⏰ 스케줄·🪝 웹훅 출처 표시), 작업 삭제. 토큰 토스트(오케스트레이터·에이전트) |
-| 에이전트 채팅 | 전체 | 에이전트 선택, 새 대화, 대화 목록, **내 권한으로 제외되는 도구 경고**, "AI 답변은 초안" 안내, 메시지·도구 호출 내역, 토큰 토스트, 마스킹 경고 |
-| **스케줄** | 전체 | 새 스케줄(이름·요청·에이전트 또는 멀티 에이전트·매일/주기/한 번), 목록 표, 선택 → 지금 실행·사용/중지·삭제, 실행 이력, 최근 결과(소유자만). 관리자는 전체 보기 토글 |
-| **🪝 웹훅** | builder·admin | 새 웹훅(이름·설명·에이전트 또는 멀티 에이전트·요청 내용 템플릿·분당 한도) → 토큰과 호출 예시(PowerShell, send_event.py) 1회 표시, 목록 표, 선택 → 사용/중지·토큰 재발급·삭제, 시험 실행(JSON 편집), 수신 이력 표, 최근 결과(소유자만) |
-| **🔌 커넥터** | admin | 등록 폼(유형: REST API·MCP, 이름, 주소, 인증 헤더·접두어·비밀값 환경변수, 요청자 전달, 신원 서명 비밀값 환경변수, 쓰기 API 포함, 기본 위험·역할·부서), 목록 표(상태·도구 수·기본 권한), 선택 → 다시 불러오기·사용/중지·기본 권한 적용·삭제, 가져온 기능 표(플랫폼 도구 이름, API, 조회/변경, 등록 여부) |
-| **대시보드** | admin | 기간(7·14·30일), KPI 타일 8개, 일별 토큰(선)·채팅(막대), 부서별 토큰·에이전트별 채팅·권한 거부 유형·라우팅 결과(가로 막대, 모두 단일 계열), 사용자 상위 10, 한도 80% 이상, 최근 오류 |
-| 에이전트 | 전체 (제작은 builder 이상) | 검색·"내 에이전트만", 생성 폼(공개 범위, 부착 가능한 도구만), 수정 권한이 없으면 읽기 전용, 도구 사용 권한 표 |
-| 📚 문서 | 전체 | 데이터 플랫폼 안내, 포털 링크(`DATA_PORTAL_URL`), 내가 볼 수 있는 컬렉션 표(`/doc-collections`), 에이전트에서 쓰는 방법 |
-| 관리자 | admin | **사용자**(추가, 역할·부서·등급·활성 수정, 외부 연동 키 발급) / **개인별 권한**(사용자 선택 → 도구별 개인 설정 표 편집, 개별 토큰 한도, 볼 수 있는 에이전트와 이유) / **도구 권한**(허용 역할·부서, 사용 중지) / **토큰 한도**(전체 기본값, 오늘 사용률) / **사용량**(최근 N일) / **감사 로그**(동작·결과 필터) |
+| 에이전트 채팅 `Chat.tsx` | 전체 | `/agents`, `/tools`, `/conversations/*`(스트림·승인), `/runs/*`(추적·피드백), `/files/{id}` |
+| 멀티 에이전트 `MultiAgent.tsx` | 전체 | `/orchestrate`(스트림), `/orchestrations/*` |
+| 스케줄 `Schedules.tsx` | 전체 | `/schedules/*` |
+| 웹훅 `Webhooks.tsx` | 제작자·관리자 (보안 담당자 조회) | `/webhooks/*` |
+| 커넥터 `Connectors.tsx` | 관리자, 제작자(등록 요청), 보안 담당자(조회) | `/connectors/*` |
+| 대시보드 `Dashboard.tsx` | 관리자·보안 담당자 | `GET /dashboard`, `GET /feedback` |
+| 관리자 `Admin.tsx` (탭 6개) | 관리자 (보안 담당자 조회 전용) | `/users`, `/users/{id}/permissions`·`tool-overrides`, `/tool-policies`, `/settings`, `/usage`, `/audit-logs` |
+
+아직 화면이 없는 것: MOCK 데이터 플랫폼 시험 콘솔(`/console/call`·`/console/iam`·`/audit/decisions`), 에이전트의 모델·temperature·reasoning_effort 설정(API 로만).
 
 ---
 
 ### 9-1. 포털 (React, `web/`) — v0.10
 
-Streamlit 과 별개의 새 웹 화면. 설계 배경은 [FRONTEND_ARCHITECTURE.html](FRONTEND_ARCHITECTURE.html), 인증·권한은 [AUTH_AND_PERMISSIONS.html](AUTH_AND_PERMISSIONS.html).
+플랫폼의 웹 화면. 설계 배경은 [FRONTEND_ARCHITECTURE.html](FRONTEND_ARCHITECTURE.html), 인증·권한은 [AUTH_AND_PERMISSIONS.html](AUTH_AND_PERMISSIONS.html).
 
 - **구성**: React 19 + Vite 8 + TypeScript 6 + Ant Design 6 + React Router 8(라이브러리 방식, 기준 주소 `/app`) + TanStack Query 5. `npm run build` 결과(`web/dist`)를 백엔드가 `app.frontend("/app", …, fallback="index.html")` 로 내준다. 운영에 Node 서버 없음. 개발은 Vite 개발 서버(:5173)가 `/app/` 밖의 요청을 백엔드로 넘긴다.
 - **인증**: `POST /auth/login` → 세션 쿠키 `ap_session`(HttpOnly, SameSite=Strict). `security.get_current_user` 는 X-API-Key → X-User(mock) → 쿠키 순으로 본다. 쿠키 인증의 변경 요청은 `security.same_origin`(Sec-Fetch-Site, 없으면 Origin 을 Host·`PORTAL_ORIGINS` 와 비교)을 통과해야 한다. 세션은 `web_sessions`(토큰 해시, 사용자, 만료, 키 표식).
-- **화면** (`web/src/pages`): Login, Playground, Agents, Approvals(MCP 공개 승인), Connections(MCP 연결), Users(MCP 허용), MockData. 호출은 `lib/api.ts`, 스트림(SSE, POST)은 `lib/sse.ts` 가 `fetch` 로 직접 읽는다.
+- **화면** (`web/src/pages`): Login, Chat, MultiAgent, Playground, Agents, Schedules, Webhooks, Connectors, Approvals(MCP 공개 승인), Connections(MCP 연결), Users(MCP 허용), Dashboard, Admin, DataPlatform·MockData. 호출은 `lib/api.ts`, 스트림(SSE, POST)은 `lib/sse.ts` 가 `fetch` 로 직접 읽는다. 메뉴와 경로는 `App.tsx` 한 곳(역할별 표시 여부 `show`, 권한 없는 주소는 403 화면).
+- **채팅 공통 부품** (`components/Chat.tsx`): 말풍선, 입력칸(Enter 보내기·중단 버튼), 진행 상황, 파일 내려받기 링크(`/files/{id}`, 같은 출처 쿠키), 답변 아래 👍/👎·실행 추적(`RunFooter`). 실행 중에는 보내기 직전의 대화 + 스트림으로 받은 글자를 보여 주고, 끝나면 서버의 대화를 다시 읽는다. 대화·작업 번호는 주소(`?agent=&c=`, `?o=`)에 둔다.
+- **차트** (`components/Charts.tsx`): 차트 라이브러리 없이 SVG·CSS 로 그린다. 모두 한 계열(색 하나, 범례 없음), 마우스를 올리면 값 표시, 같은 값은 '일별 수치' 표로도 제공.
 - **플레이그라운드** (`routers/playground.py`): 로그인한 사용자에게 10분짜리 접근 토큰(`mcp_oauth.issue_playground_token`, client_id `portal-playground`)을 발급하고 MCP 클라이언트로 `{MCP_PUBLIC_URL}/mcp` 를 호출한다 → Bearer 인증·호출 제한·권한·감사가 외부 클라이언트와 같다. 이 client_id 로 온 호출만 승인 전인 내 에이전트를 볼 수 있다(`policy.can_use_agent_via_mcp(preview=True)`). 대화형(`/playground/chat`)은 OpenAI **Responses API** 로 모델에게 MCP 도구를 함수로 주고, 이벤트 `start · reasoning(source: summary|stated) · tool_call · tool_result(traces 포함) · answer · done` 를 SSE 로 낸다. 에이전트 실행 자체는 기존대로 Chat Completions.
 - **MCP 공개** (`routers/agents.py`): `agents.mcp_status`(none·pending·approved·rejected) + 승인 당시 도구·문서 범위 지문(`mcp_approved_hash`). `policy.mcp_published` = 승인됨 + 지문 일치. MCP 서버의 목록·호출·멀티 에이전트 후보가 이 조건으로 걸러진다.
 - **데이터 플랫폼 (MOCK)**: 브라우저가 MOCK 데이터 플랫폼(:9203 `/console/data*`, 범용 테이블은 `/console/tables*`)을 직접 호출한다(그 서버에 CORS 허용). 범용 테이블의 저장·권한 적용·읽기 전용 SQL 은 `mock_systems/dp_tables.py`, 에이전트용 조회 API 는 `/tables/*`(커넥터 `dp_tables`). 백엔드는 중계하지 않는다 — 플랫폼은 데이터 접근에 관여하지 않는다는 원칙 유지.
@@ -609,23 +610,22 @@ Streamlit 과 별개의 새 웹 화면. 설계 배경은 [FRONTEND_ARCHITECTURE.
 | `PII_MASKING` | `true` | 백엔드 |
 | `DAILY_TOKEN_LIMIT` | `200000` — **초기값**. 최초 실행 시 `settings`로 복사, 이후 관리자 화면에서 변경 | 백엔드 |
 | `DOCS_CONNECTOR` | `dp_docs` | 백엔드 (`/doc-collections`가 쓰는 문서 커넥터) |
-| `DATA_PORTAL_URL` | `http://127.0.0.1:9203/portal` | 프론트 (문서 화면 링크) |
 | `GPT_ROUTER_MODEL` / `GPT_ROUTER_REASONING_EFFORT` | `GPT_MODEL` / `GPT_REASONING_EFFORT` | 백엔드 (라우터) |
 | `ROUTER_MAX_CANDIDATES` | `30` | 백엔드 (라우터) |
 | `SCHEDULER_ENABLED` / `SCHEDULER_POLL_SECONDS` | `true` / `15` | 백엔드 (스케줄 실행기) |
 | `GPT_ORCH_MODEL` / `GPT_ORCH_REASONING_EFFORT` | 라우터 값과 같음 | 백엔드 (멀티 에이전트 오케스트레이터) |
 | `ORCH_MAX_ROUNDS` / `ORCH_MAX_DELEGATIONS` | `6` / `8` | 백엔드 (멀티 에이전트 상한) |
 | `ORCH_MAX_PARALLEL` | `4` (SQLite 면 항상 1) | 백엔드 (한 번에 맡긴 위임의 동시 실행 수) |
-| `CONNECTOR_ALLOWED_HOSTS` | `127.0.0.1,localhost` — **초기값**. 이후 관리자 화면에서 변경(설정 `connector_allowed_hosts`) | 백엔드 (커넥터 허용 주소) |
+| `CONNECTOR_ALLOWED_HOSTS` | `127.0.0.1,localhost` — **초기값**. 이후 커넥터 화면에서 변경(설정 `connector_allowed_hosts`) | 백엔드 (커넥터 허용 주소) |
 | `WEBHOOK_MAX_BYTES` | `32768` | 백엔드 (웹훅 본문 최대 크기) |
 | (커넥터별) `secret_env`·`identity_secret_env`에 적은 이름 | 예: `MOCK_ACCESS_TOKEN`, `MOCK_DP_IDENTITY_SECRET` | 백엔드 — 커넥터 비밀값·신원 서명 비밀값 |
-| `BACKEND_URL` | `http://127.0.0.1:8000` | 프론트 |
-| `DATA_PLATFORM_URL` | `http://127.0.0.1:9203` | 프론트 (MOCK 데이터 플랫폼 시험 화면) |
+| `BACKEND_URL` | `http://127.0.0.1:8000` | 테스트·데모 스크립트 (`tests/`, `setup_demo.py`, `send_event.py`) |
+| `DATA_PLATFORM_URL` | `http://127.0.0.1:9203` | 백엔드 (mock 모드에서 포털이 부를 MOCK 데이터 플랫폼 주소, CSP `connect-src`), `setup_demo.py` |
 
 | 구성 | 현재 |
 |---|---|
-| 바인딩 | 백엔드 `0.0.0.0:8000`, 프론트 `0.0.0.0:8501` (`run_*.ps1 -BindHost -Port`) |
-| 프로세스 | 백엔드 uvicorn `--reload`(개발 모드), 프론트 `--server.headless true` |
+| 바인딩 | `run_all.cmd`: 백엔드 `127.0.0.1:8000` / `run_backend.ps1`: `0.0.0.0:8000` (`-BindHost -Port`) |
+| 프로세스 | 백엔드 uvicorn 1개 (`run_backend.ps1` 은 `--reload` 개발 모드). 포털은 빌드본(`web/dist`)을 백엔드가 제공 |
 | 시작 시 | `init_db()`(PostgreSQL이면 DB가 없을 때 생성(`DB_AUTO_CREATE`) + 테이블 생성 + nullable 컬럼 자동 추가) → `bootstrap()`. 모두 "없을 때만 생성"이라 반복 실행해도 안전합니다. ① 사용자가 없으면 관리자를 만들고 기존 에이전트를 이관 ② mock 모드면 테스트 사용자 5명, 데모 에이전트 4개(1회만) ③ 도구 정책 기본값 ④ 토큰 한도 초기값 ⑤ 커넥터 도구 등록(마지막 동기화 결과) + 삭제된 커넥터의 권한 행 정리 → 스케줄 실행기 시작 |
 | 통신 | HTTP (TLS 없음) |
 
@@ -643,7 +643,7 @@ Streamlit 과 별개의 새 웹 화면. 설계 배경은 [FRONTEND_ARCHITECTURE.
 ## 12. 알려진 한계 (기능)
 
 - 대화 이력 전체를 매번 전송합니다(길이 제한·요약 없음).
-- 스트리밍은 SSE 한 방향입니다. 응답을 받던 연결이 끊기면 실행을 멈추고 추적에 '연결 끊김'으로 남깁니다(이미 실행한 도구 결과는 대화에 저장됨). 프론트 채팅 타임아웃은 300초, 멀티 에이전트는 600초입니다.
+- 스트리밍은 SSE 한 방향입니다. 응답을 받던 연결이 끊기면(포털의 '중단' 포함) 실행을 멈추고 추적에 '연결 끊김'으로 남기며, 그때까지 끝난 모델 호출의 토큰은 감사 기록에 남겨 일일 한도에 집계합니다(이미 실행한 도구 결과는 대화에 저장됨, 끝나지 않은 모델 호출의 토큰은 알 수 없어 빠짐). 호출하는 쪽의 타임아웃은 넉넉히 잡습니다(멀티 에이전트는 수 분이 걸릴 수 있음).
 - 멀티 에이전트 위임 중에는 승인이 필요한 도구를 쓰지 않습니다(사람에게 물을 수 없음). 그런 작업은 에이전트 채팅에서 직접 승인 후 실행합니다.
 - 한 번에 맡긴 위임은 동시에 실행합니다(PostgreSQL, 최대 `ORCH_MAX_PARALLEL`). SQLite 로 띄우면 순서대로 실행합니다. 오케스트레이터 입력에 후보 에이전트 목록 전체가 들어가 요청당 수천 토큰을 씁니다(개발 DB, 에이전트 약 10개 기준 1회 판단 8천 토큰 내외).
 - 웹훅 백그라운드 실행은 백엔드 프로세스 안(BackgroundTasks)에서 돌고, 재시작하면 실행 중이던 이벤트는 `running`으로 남습니다(재시도 큐 없음).

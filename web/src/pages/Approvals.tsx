@@ -9,6 +9,7 @@ export function ApprovalsPage({ me }: { me: Me }) {
   const client = useQueryClient();
   const [rejecting, setRejecting] = useState<Agent | null>(null);
   const [note, setNote] = useState("");
+  const canDecide = me.role === "admin"; // 보안 담당자는 요청 목록을 보기만 한다
   const pending = useQuery({ queryKey: ["agents", "pending"], queryFn: () => api.get<Agent[]>("/agents?mcp_status=pending") });
   const decide = useMutation({
     mutationFn: ({ agent, action, note }: { agent: Agent; action: "approve" | "reject"; note?: string }) =>
@@ -61,6 +62,7 @@ export function ApprovalsPage({ me }: { me: Me }) {
             width: 150,
             render: (_, a) => {
               const own = a.mcp_requested_by === me.username;
+              if (!canDecide) return <Typography.Text type="secondary">관리자가 승인합니다</Typography.Text>;
               return (
                 <Space>
                   <Tooltip title={own ? "자기가 요청한 건은 다른 관리자가 승인해야 합니다" : ""}>
